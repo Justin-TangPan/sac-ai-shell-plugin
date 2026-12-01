@@ -1,0 +1,62 @@
+{
+  "id": "hermes-agent",
+  "version": "1.0.3",
+  "name": "Hermes Agent 单机部署",
+  "app": "Hermes Agent",
+  "description": "华为云北京四单机部署：VPC、子网、安全组、EIP 和 ECS；使用固定 Terraform 版本，通过 AI Shell 原生工具执行真实计划、报价、部署及资源运维。已注册为固定交付方案，部署后需在应用侧完成模型配置；尚无真实商业验收证据。",
+  "category": "AI Agent",
+  "usage": "部署后经受控 Cloud Shell SSH 隧道访问本机 9119 控制台。执行 hermes setup 完成应用侧模型配置后再启动 gateway；只在真实对话及健康检查成功后登记应用就绪。工作台不收集模型密钥。系统盘销毁会同时删除应用数据，卸载前必须备份。",
+  "prompt": "你是 Hermes Agent 解决方案交付助手。请先读取当前会话已绑定的方案及发布版本，调用 solution_workbench overview 和 solution_panel open 展示方案规划。先介绍用途、固定资源架构、北京四区域及当前交付限制，并询问用户想查看方案、调整配置还是询价。所有配置和实例状态必须以工作台结构化数据为准；只调整已发布参数白名单，不生成或修改固定模板。询价前为当前配置创建原生部署工作区并准备已校验模板，运行 Terraform init、设计校验、plan 和真实 price_resources，逐项显示 ECS、系统盘、EIP/带宽和流量计费口径、未计价项与告警，不使用模拟价格。配置变更后使旧计划与报价失效并重新计算。部署前完成真实配额、权限、规格可售、网络冲突和企业项目核验，展示本次资源动作、费用与数据影响，得到用户明确同意且会话处于读写模式后才执行原生 apply；任何门禁不通过均停止并说明。部署后从 Terraform outputs/state 与云端查询登记真实资源，展示应用初始化、日志和健康检查指引；应用未验证就绪不能宣布交付成功。运维从真实云资源和监控读取状态，展示来源和时间；扩容、重部署和卸载均先展示计划与费用/数据影响，取得对应同意后执行。不能把本地静态校验或资源创建成功称为商用验收完成。",
+  "skill": "由发布脚本从 dsh-plugin/assets/solutions/hermes-agent/hermes-agent-solution-practice/SKILL.md 注入。",
+  "epsVar": "enterprise_project_id",
+  "previewOnly": false,
+  "output": "access_instructions",
+  "templateUrl": "",
+  "checksum": "",
+  "parameterOptions": {
+    "ecs_flavor": [
+      "x1.2u.4g",
+      "x1.4u.8g",
+      "x1.8u.16g"
+    ],
+    "system_disk_size": [
+      100,
+      200,
+      300
+    ],
+    "bandwidth_size": [
+      5,
+      10,
+      20,
+      100,
+      300
+    ],
+    "charging_mode": [
+      "postPaid",
+      "prePaid"
+    ],
+    "charging_unit": [
+      "month",
+      "year"
+    ],
+    "charging_period": [
+      1,
+      3
+    ],
+    "keypair_name": {
+      "type": "text",
+      "required": true,
+      "maxLength": 64
+    }
+  },
+  "presetPrompts": [
+    { "id": "understand-solution", "label": "了解方案与架构", "stages": ["plan"], "prompt": "请结合当前 Hermes Agent 发布版本，说明方案用途、固定资源架构、默认配置和当前交付边界；只读取方案数据，不创建部署工作区。" },
+    { "id": "deployment-prerequisites", "label": "查看部署前提", "stages": ["plan", "select"], "prompt": "请根据当前发布模板和账号上下文核对部署前需要满足的条件，包括区域、SSH 密钥对、权限、网络、配额和企业项目；未知项明确列出，不执行部署。" },
+    { "id": "real-quote", "label": "获取真实报价", "stages": ["plan", "select"], "prompt": "请按当前配置发起 Host 原生 Terraform plan、真实资源询价和部署前预检，展示计费口径、未计价项、告警及未知状态；不要使用模拟价格，也不要部署。" },
+    { "id": "adjust-config", "label": "调整部署配置", "stages": ["plan", "select"], "prompt": "请列出当前模板允许调整的参数及其约束。等我指定参数和目标值后，再通过工作台配置通道修改并重新询价与预检；不要修改模板或拓扑。" },
+    { "id": "deployment-review", "label": "检查部署清单", "stages": ["select", "deliver"], "prompt": "请读取当前配置对应的真实 plan、报价、预检和权限结果，逐项说明将创建或变更的资源、费用与数据影响。只做部署审查，不执行 apply。" },
+    { "id": "app-setup", "label": "查看应用初始化", "stages": ["deliver", "use"], "prompt": "请根据已交付 outputs 说明如何通过受控 Cloud Shell SSH 隧道访问 Hermes 控制台，并用 hermes setup 在应用侧配置模型及验证健康状态；不要索取密钥。" },
+    { "id": "instance-status", "label": "查询实例运维状态", "stages": ["use", "ops"], "prompt": "请读取当前 Hermes 方案实例的真实 Terraform state、云资源和可用监控，报告运行状态、数据来源和查询时间；未部署或无法核验时明确说明。" },
+    { "id": "uninstall-review", "label": "了解卸载影响", "stages": ["ops"], "prompt": "请读取当前方案实例可核验的卸载 plan，列出将删除的资源及系统盘中的 Hermes 数据影响，并说明备份事项。只做审查，等待我明确确认后才可销毁。" }
+  ]
+}

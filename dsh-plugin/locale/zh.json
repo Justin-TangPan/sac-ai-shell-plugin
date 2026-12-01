@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "解决方案实践",
+    "description": "华为云解决方案实践·解决方案实践工作台（P0 固定方案）：品牌化为客户工作台，含统管控制台（我的解决方案实践）、五阶段交付面板、AI 方案助手、实例管理、企业项目关联与 V2.6 业务埋点。提供 solution_workbench / solution_deploy / solution_instances / solution_design / solution_panel 工具。",
+    "detail": "docs/DETAIL.md"
+  }
+}

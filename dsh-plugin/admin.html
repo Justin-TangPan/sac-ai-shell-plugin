@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>解决方案实践运营后台</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#202936;background:#f5f7fa}*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid #dce1e8;padding:16px 5vw;font-weight:700}main{max-width:1300px;margin:auto;padding:24px 5vw}h1,h2{margin:0 0 15px}h2{font-size:19px}.card{background:#fff;border:1px solid #dce1e8;border-radius:12px;padding:20px;margin:0 0 16px}.layout{display:grid;grid-template-columns:minmax(230px,1fr) 2.5fr;gap:16px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}label{display:grid;gap:5px;font-size:14px}input,textarea,button,select{font:inherit;padding:8px 10px;border:1px solid #c9d1dc;border-radius:7px;background:white;min-width:0}textarea{resize:vertical}button{cursor:pointer}button:disabled{cursor:default;opacity:.55}.primary{background:#a90017;color:white;border-color:#a90017}.full{grid-column:1/-1}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.list{display:grid;gap:8px;margin:12px 0}.list button{text-align:left}.muted{color:#566173;font-size:13px}.status{white-space:pre-wrap}.error{color:#a90017}.entry{display:block;width:100%;margin:6px 0}[hidden]{display:none!important}@media(max-width:760px){.layout,.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>解决方案实践 · 运营配置</header>
+<main>
+<h1>固定方案目录</h1>
+<section id="signin" class="card">
+  <label>运营访问令牌<input id="token" type="password" autocomplete="off"></label>
+  <div class="actions"><button class="primary" id="login" type="button">进入后台</button></div>
+</section>
+<p id="status" class="status" role="status"></p>
+<div id="workspace" class="layout" hidden>
+<aside class="card"><h2>方案</h2><input id="search" placeholder="搜索名称或 Solution ID" aria-label="搜索方案"><div id="list" class="list"></div><button id="new" type="button">注册新方案</button></aside>
+<section class="card">
+<h2 id="heading">注册方案</h2>
+<div id="fields" class="grid"></div>
+<div class="actions">
+<button id="save" type="button">保存草稿</button>
+<button id="validate" type="button">校验资产</button>
+<button id="publish" class="primary" type="button">发布已保存草稿</button>
+<button id="offline" type="button">下线</button>
+</div>
+<div id="release" hidden>
+<h3>客户入口</h3>
+<label><span id="web-label">工作台 Web 入口</span><input class="entry" id="website" readonly></label>
+<div class="actions"><button type="button" id="copy-web">复制 Web 入口</button><a id="preview-web" target="_blank" rel="noopener noreferrer">预览 Web 工作台</a></div>
+<p class="muted" id="web-setup" hidden>配置工作台 Web 地址后即可预览。当前可复制相对路径供官网配置。</p>
+<label>AI Shell 桌面入口<input class="entry" id="entry" readonly></label>
+<div class="actions"><button type="button" id="copy-desktop">复制桌面入口</button><a id="preview-desktop">在桌面端打开</a></div>
+</div>
+<div id="audit" class="muted"></div>
+</section>
+</div>
+</main>
+<script>
+const byId = (id) => document.getElementById(id);
+const fields = [
+  ['id','Solution ID'], ['version','版本'], ['name','方案名称'], ['app','应用名称'],
+  ['category','场景分类'], ['epsVar','企业项目变量名（仅规划且无变量时填 none）'],
+  ['output','应用访问 Output（无地址填 none）'], ['checksum','模板 SHA-256'],
+  ['templateUrl','Terraform OBS HTTPS 地址','wide'], ['description','方案说明','long'],
+  ['usage','应用初始化说明','long'], ['prompt','预置 Prompt','long'], ['skill','专属 Skill 内容','long'],
+  ['parameterOptions','可修改参数及允许值（JSON 对象）','long'],
+  ['previewOnly','仅规划预览','check']
+];
+const controls = new Map();
+for (const [key,label,kind] of fields) {
+  const wrapper = document.createElement('label');
+  wrapper.textContent = label;
+  if (kind) wrapper.className = 'full';
+  const input = document.createElement(kind === 'long' ? 'textarea' : 'input');
+  if (kind === 'check') input.type = 'checkbox';
+  if (kind === 'long') input.rows = 3;
+  wrapper.append(input);
+  byId('fields').append(wrapper);
+  controls.set(key,input);
+}
+let token = '';
+let role = '';
+let rows = [];
+let active = null;
+let busy = false;
+const defaults = { version:'1.0.0', epsVar:'enterprise_project_id', output:'app_url', parameterOptions:{} };
+function tell(message, error = false) {
+  byId('status').textContent = message;
+  byId('status').classList.toggle('error',error);
+}
+async function api(route, body) {
+  const headers = { Authorization:'Bearer ' + token };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch('/api/' + route, { method:body === undefined ? 'GET' : 'POST', headers, body:JSON.stringify(body) });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error);
+  return result;
+}
+function select(id) {
+  active = rows.find(row => row.id === id) || null;
+  const values = active?.draft || defaults;
+  for (const [key,input] of controls) {
+    if (input.type === 'checkbox') input.checked = values[key] === true;
+    else input.value = key === 'parameterOptions' ? JSON.stringify(values[key] || {},null,2) : (values[key] || '');
+  }
+  controls.get('id').readOnly = !!active;
+  byId('heading').textContent = active ? '配置 ' + active.id : '注册方案';
+  const links = active?.entryLinks;
+  byId('release').hidden = !links;
+  byId('website').value = links?.web || '';
+  byId('entry').value = links?.desktop || '';
+  byId('web-label').textContent = links?.canPreviewWeb ? '工作台 Web 入口' : '官网对接路径';
+  byId('copy-web').textContent = links?.canPreviewWeb ? '复制 Web 入口' : '复制官网对接路径';
+  byId('web-setup').hidden = !links || links.canPreviewWeb;
+  const webPreview = byId('preview-web');
+  webPreview.hidden = !links?.canPreviewWeb;
+  if (links?.canPreviewWeb) webPreview.href = links.web;
+  else webPreview.removeAttribute('href');
+  const desktopPreview = byId('preview-desktop');
+  if (links?.desktop) desktopPreview.href = links.desktop;
+  else desktopPreview.removeAttribute('href');
+  byId('audit').textContent = (active?.audit || []).map(item => item.at + ' · ' + item.action + ' · ' + item.operator + ' · ' + item.version).reverse().join(' | ');
+  updateButtons();
+}
+function updateButtons() {
+  byId('save').disabled = busy;
+  byId('validate').disabled = busy;
+  byId('publish').disabled = busy || role !== 'publisher' || !active;
+  byId('offline').disabled = busy || role !== 'publisher' || !active?.activeVersion;
+  byId('copy-web').disabled = busy || !active?.entryLinks;
+  byId('copy-desktop').disabled = busy || !active?.entryLinks;
+}
+function list() {
+  const filter = byId('search').value.toLowerCase();
+  byId('list').replaceChildren();
+  for (const row of rows.filter(row => (row.id + ' ' + row.draft.name).toLowerCase().includes(filter))) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = row.draft.name + ' · ' +
+      (row.activeVersion ? '已发布 ' + row.activeVersion : Object.keys(row.releases).length ? '已下线' : '草稿');
+    button.addEventListener('click', () => select(row.id));
+    byId('list').append(button);
+  }
+}
+function draft() {
+  const values = Object.fromEntries([...controls].map(([key,input]) => [key,input.type === 'checkbox' ? input.checked : input.value]));
+  values.parameterOptions = JSON.parse(values.parameterOptions || '{}');
+  return values;
+}
+async function refresh(id) {
+  ({ rows, role } = await api('catalog'));
+  list();
+  select(id);
+}
+function run(action) {
+  return async () => {
+    if (busy) return;
+    busy = true;
+    updateButtons();
+    tell('处理中…');
+    try { tell(await action()); } catch (error) { tell(error.message,true); }
+    finally { busy = false; updateButtons(); }
+  };
+}
+byId('login').addEventListener('click',run(async () => {
+  token = byId('token').value;
+  await refresh();
+  byId('token').value = '';
+  byId('signin').hidden = true;
+  byId('workspace').hidden = false;
+  return '已进入运营后台。';
+}));
+byId('new').addEventListener('click',() => select());
+byId('search').addEventListener('input',list);
+byId('save').addEventListener('click',run(async () => { const row = await api('save',draft()); await refresh(row.id); return '草稿已保存。'; }));
+byId('validate').addEventListener('click',run(async () => {
+  const { plan } = await api('validate',draft());
+  return 'Terraform 校验通过，发现 ' + plan.resources.length + ' 个资源。' + (plan.requiredVariables.length ? ' 待提供必填变量：' + plan.requiredVariables.join('、') : '');
+}));
+byId('publish').addEventListener('click',run(async () => { const row = await api('publish',{ id:active.id }); await refresh(row.id); return '已发布 ' + row.activeVersion + '。'; }));
+byId('offline').addEventListener('click',run(async () => { const row = await api('offline',{ id:active.id }); await refresh(row.id); return '已下线。'; }));
+byId('copy-web').addEventListener('click',run(async () => {
+  const links = active.entryLinks;
+  await navigator.clipboard.writeText(links.web);
+  return links.canPreviewWeb ? '已复制 Web 入口。' : '已复制官网对接路径。';
+}));
+byId('copy-desktop').addEventListener('click',run(async () => {
+  await navigator.clipboard.writeText(active.entryLinks.desktop);
+  return '已复制桌面入口。';
+}));
+</script>
+</body>
+</html>

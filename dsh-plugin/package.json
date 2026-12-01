@@ -1,0 +1,74 @@
+{
+  "name": "@local/ai-deploy-workbench",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./engine": "./engine.js",
+    "./solutions": "./solutions.js",
+    "./telemetry": "./telemetry.js",
+    "./cloudapi": "./cloudapi.js",
+    "./obs-store": "./obs-store.js",
+    "./skills": "./skills.js",
+    "./design-tokens": "./design-tokens.js",
+    "./my-solutions": "./my-solutions.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "engine.js",
+    "solutions.js",
+    "telemetry.js",
+    "cloudapi.js",
+    "obs-store.js",
+    "skills.js",
+    "design-tokens.js",
+    "my-solutions.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "assets",
+    "docs",
+    "catalog.js",
+    "managed-assets.js",
+    "admin.js",
+    "admin.html",
+    "client-entry.js",
+    "build-client.js",
+    "deployment-assets.js",
+    "execution-policy.js",
+    "host-evidence.js",
+    "precheck-plan.js",
+    "native-tools.js",
+    "fixed-workflow.js",
+    "parameter-schema.js",
+    "web-entry.js",
+    "start-web.js"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "dependencies": {
+    "adm-zip": "0.5.17",
+    "hcl2-parser": "1.0.3"
+  },
+  "scripts": {
+    "admin": "node admin.js",
+    "web": "node start-web.js",
+    "build": "node build-client.js",
+    "test": "node --test test/*.test.mjs"
+  }
+}

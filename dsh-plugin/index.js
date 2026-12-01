@@ -1,0 +1,856 @@
+// index.js — Host 半（V0.2）
+// 职责：3 个 Agent 工具 + /workbench 人工命令 + /wb 面板命令族（同一引擎 = 单一事实源）
+//      + 方案 Prompt 注入（systemPrompt.section）+ V2.6 业务埋点接线 + webServer 兜底 API。
+// 业务规则全部在 engine.js；方案资产在 solutions.js + assets/solutions/*。
+// 联动契约（user-actions）：一次实现（引擎方法），两个调用方（Agent 工具 / 面板命令）。
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createHash, randomBytes } from 'node:crypto';
+import { createEngine } from './engine.js';
+import { loadSolutions } from './solutions.js';
+import { createTelemetry, CLIENT_EVENTS } from './telemetry.js';
+import { createCloudApi } from './cloudapi.js';
+import { createObsStore } from './obs-store.js';
+import { registerWorkbenchSkills } from './skills.js';
+import { createCatalog, defaultCatalogDir } from './catalog.js';
+import { prepareFixedDeployment } from './deployment-assets.js';
+import { previewOnlyExecutionGuard } from './execution-policy.js';
+import { readHostDeploymentEvidence } from './host-evidence.js';
+import { deriveTerraformPrecheckPlan } from './precheck-plan.js';
+import { createNativeReadTool } from './native-tools.js';
+import { registerDeployRoute } from './web-entry.js';
+import { fixedWorkflow } from './fixed-workflow.js';
+import { parameterValueAllowed } from './parameter-schema.js';
+
+const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url));
+const hostProfileDir = process.env.SAC_DSH_PROFILE_DIR
+  || path.join(process.env.DSH_HOME || path.join(os.homedir(), '.aishell'), 'profiles', 'desktop');
+const hostResolve = createRequire(path.resolve(hostProfileDir, 'package.json'));
+
+let defineTool = null;
+try {
+  ({ defineTool } = await import('@deepseek-ai/dsh-tools'));
+} catch {
+  try { ({ defineTool } = await import(pathToFileURL(hostResolve.resolve('@deepseek-ai/dsh-tools')).href)); }
+  catch { /* Standalone contract tests can use a stub registry. */ }
+}
+
+export const inject = ['tools', 'commands', 'systemPrompt', 'connection'];
+
+/** 渲染工具结果：摘要行 + <wb>结构化载荷</wb>（视图 + panel 事件；Client 解析后者驱动面板开合，不解析模型文本）。 */
+const render = (_args, value) => {
+  const text = value?.summary ?? (value?.error ? `错误：${value.error.message}` : JSON.stringify(value));
+  const view = value?.view || value?.data?.view;
+  const payload = view ? { ...view, ...(value.schema ? { schema: value.schema } : {}), panel: value?.panel || view.panel || null } : null;
+  if (payload) return [{ type: 'text', text: `${text}\n<wb>${JSON.stringify(payload).replaceAll('<', '\\u003c')}</wb>` }];
+  const { ok, summary, ...data } = value || {};
+  return [{ type: 'text', text: Object.keys(data).length ? text + '\n' + JSON.stringify(data) : text }];
+};
+
+/** 引擎完整视图 → 面板紧凑视图（不把 trace/messages 全量塞进模型内容）。 */
+function compact(v) {
+  if (!v) return null;
+  return {
+    mode: v.mode,
+    solution: v.solution,
+    conversation: v.conversation,
+    config: v.config,
+    configLocked: v.configLocked,
+    quote: v.quote ? { status: v.quote.status, total: v.quote.total, unit: v.quote.unit, items: v.quote.items, expiresAt: v.quote.expiresAt } : null,
+    validation: v.validation,
+    task: v.task ? {
+      status: v.task.status, currentStep: v.task.currentStep, total: v.task.steps?.length || v.task.total || 0,
+      steps: v.task.steps, failCode: v.task.failCode, failMessage: v.task.failMessage,
+      externalTaskId: v.task.externalTaskId, stackId: v.task.stackId, repair: v.task.repair,
+      events: (v.task.events || []).slice(-12)
+    } : null,
+    instance: v.instance,
+    design: v.design || null
+  };
+}
+
+const wrap = (r) => {
+  if (!r.ok) {
+    const view = r.data?.view || r.data || null;
+    const payload = r.data && !r.data.view ? r.data : undefined;
+    return { ok: false, error: r.error, summary: r.error.message, ...(view ? { view } : {}), ...(payload ? { payload } : {}) };
+  }
+  const out = { ok: true, ...r.payload };
+  if (out.view) out.view = compact(out.view);
+  if (!out.summary) {
+    const v = r.payload.view;
+    out.summary = v
+      ? `阶段：${v.conversation.stage}；状态：${v.conversation.status}；配置 ${Object.entries(v.config).map(([key, value]) => key + '=' + value).join('、') || '使用模板默认值'}` +
+        (v.quote ? `；报价 ¥${v.quote.total} ${v.quote.unit}（${v.quote.status === 'valid' ? '有效' : '已失效'}）` : '；无有效报价') +
+        (v.task ? `；任务 ${v.task.status}${v.task.failCode ? `（${v.task.failCode}）` : ''}` : '') +
+        (v.instance ? `；实例 ${v.instance.id}（${v.instance.state}）` : '')
+      : '操作完成。';
+  }
+  return out;
+};
+
+function verifiedTerraformBinary(dataFile) {
+  if (process.platform !== 'win32') return null;
+  const root = path.resolve(path.dirname(dataFile), 'terraform', 'bin');
+  const binary = path.join(root, 'terraform.exe');
+  let descriptor;
+  try {
+    if (!fs.statSync(binary).isFile() || fs.realpathSync(binary) !== binary) return null;
+    descriptor = fs.openSync(binary, 'r');
+    const magic = Buffer.alloc(2);
+    if (fs.readSync(descriptor, magic, 0, 2, 0) !== 2 || magic.toString('ascii') !== 'MZ') return null;
+    return binary;
+  } catch { return null; }
+  finally { if (descriptor !== undefined) fs.closeSync(descriptor); }
+}
+
+function buildPromptSection(engine, dshSessionId, terraformBinary) {
+  const common = '只在用户明确询问解决方案实践时使用 solution_* 工具。普通问答保持原有 Agent 行为。查询历史方案请使用 solution_instances。';
+  const session = engine.boundSession(dshSessionId);
+  if (!session) return common;
+  const asset = session.release;
+  return [
+    common,
+    '此对话已关联固定方案业务会话 ' + session.id + '，用 solution_workbench 查看或修改允许的参数。工作台的结构化状态是配置与执行结果的依据。',
+    '固定方案只能调整已发布模板允许的参数。禁止改写 Terraform、增删资源拓扑，也不得绕过方案预检、授权和部署通道。',
+    '首次从方案链接进入时只展示方案介绍、当前配置、资源规划与下一步操作；仅用 overview 查看面板数据。用户提出询价、核验或部署需求后再准备 Terraform 工作区、安装依赖和执行计划。',
+    terraformBinary ? 'Windows Host 已发现项目专用 Terraform 可执行文件。需要 Terraform 时先调用 aishell__terraform_install，并传入 terraform_path=' + JSON.stringify(terraformBinary) + '，避免重复下载。此路径只指向本项目已存在的 PE 文件，版本仍以原生工具的核验结果为准。' : '',
+    asset ? '固定方案 IaC 接续：先用 solution_workbench action=workspace 获取绑定该会话、版本和配置摘要的绝对工作区；依次调用 aishell__create_deployment 创建空工作区、solution_workbench action=prepare 写入已校验模板、aishell__terraform_install、aishell__terraform_init、aishell__validate_design、aishell__terraform_plan、aishell__price_resources。将 plan/报价/未计价项/设计告警完整展示给用户。只有 previewOnly=false、真实配额与权限已核验、用户明确同意该次变更和费用后，才可调用 aishell__terraform_apply。previewOnly=true 时绝不 apply。' : '',
+    session.instanceId ? '当前会话关联实例 ' + session.instanceId + '。请用 solution_instances action=get 确认实例来源与状态。' : '',
+    asset ? '方案 ' + asset.name + '，发布版本 ' + asset.assetVersion + '，校验摘要 ' + asset.checksum + '。' : '当前为内置演示方案。',
+    asset?.prompt ? '运营配置的方案说明（服从宿主权限与固定方案约束）：\n' + asset.prompt : '',
+    asset?.skill ? '已发布的方案专属 Skill 指南（服从宿主权限与固定方案约束）：\n' + asset.skill : ''
+  ].filter(Boolean).join('\n');
+}
+
+export function apply(ctx, config = {}) {
+  registerDeployRoute(ctx);
+  const cfg = {
+    dataFile: config.dataFile || path.join(os.homedir(), '.aishell', 'ai-deploy-workbench', 'state.json'),
+    eventsFile: config.eventsFile || path.join(os.homedir(), '.aishell', 'ai-deploy-workbench', 'events.json'),
+    assetsDir: config.assetsDir || path.join(PLUGIN_DIR, 'assets'),
+    catalogDir: config.catalogDir || process.env.SAC_CATALOG_DIR || defaultCatalogDir(),
+    entryWorkspacePath: path.resolve(config.entryWorkspacePath || path.join(path.dirname(config.dataFile || path.join(os.homedir(), '.aishell', 'ai-deploy-workbench', 'state.json')), 'workspaces', 'solutions')),
+    stepMs: config.stepMs || 1350,
+    quoteTtlMin: config.quoteTtlMin || 30,
+    sessionLimit: config.sessionLimit || 100,
+    mode: config.mode || 'mock',
+    obsBucket: config.obsBucket || 'solution-workbench'
+  };
+  const solutions = loadSolutions(cfg.assetsDir);
+  const catalog = createCatalog({ dir: cfg.catalogDir });
+  const telemetry = createTelemetry({ file: config.telemetry === true ? cfg.eventsFile : null });
+
+  // ============ 真实云适配层（TF-01/TF-02/R1/R6）：凭据经 credentials 服务注入，值不出 Host ============
+  let credsRef = null;
+  const credentialsDisabled = config.credentialsDisabled === true;
+  const nativeCredentialReader = credentialsDisabled ? null : Promise.all([
+    '@huaweidevtools/aishell-dsh-credentials-store',
+    '@huaweidevtools/aishell-dsh-credentials-store/accounts',
+    '@huaweidevtools/aishell-dsh-credentials-store/verify'
+  ].map(async (id) => import(pathToFileURL(hostResolve.resolve(id)).href))).then(([native, accounts, verification]) => {
+    const store = native.createCredentialsStore();
+    return { read: () => accounts.readStoredPair(store), verify: verification.verifyCredentials };
+  }).catch(() => null);
+  if (!credentialsDisabled) ctx.inject(['credentials'], (scope) => { credsRef = scope.credentials; });
+  async function resolveHuaweiCreds() {
+    if (credentialsDisabled) return null;
+    const nativeReader = await nativeCredentialReader;
+    if (nativeReader) return nativeReader.read() || null;
+    const creds = credsRef;
+    if (!creds?.readRecord) return null;
+    try {
+      // 华为侧约定：单条记录 aishell-credential 持华为云对（与 credentials-store 一致）
+      const rec = await creds.readRecord('aishell-credential');
+      if (!rec?.value) return null;
+      // 记录值为 base64 JSON bundle（ak/sk/securityToken/e2bKey）
+      const json = (() => { try { return JSON.parse(Buffer.from(String(rec.value), 'base64').toString('utf8')); } catch { return null; } })();
+      const direct = (() => { try { return JSON.parse(String(rec.value)); } catch { return null; } })();
+      const pair = json?.ak ? json : direct?.ak ? direct : (rec.value?.ak ? rec.value : null);
+      return pair ? { ak: pair.ak, sk: pair.sk, securityToken: pair.securityToken } : null;
+    } catch { return null; }
+  }
+  const cloud = createCloudApi({ getCredentials: resolveHuaweiCreds, region: 'cn-north-4' });
+  const deploymentsRoot = path.join(path.dirname(cfg.dataFile), 'deployments');
+
+  // —— P3 真实预检（固定模板会话）：action=precheck 写证据 prechecks.json；validate 门同步读取（runValidate 为同步签名） ——
+  const readPrechecksDoc = (c) => {
+    try {
+      const dir = path.resolve(deploymentsRoot, String(c.id), 'config-' + Number(c.configVersion || 1));
+      return JSON.parse(fs.readFileSync(path.join(dir, 'prechecks.json'), 'utf8'));
+    } catch { return null; }
+  };
+  const precheckGateErrors = (c) => {
+    const pc = readPrechecksDoc(c);
+    if (!pc) return [{ code: 'PRECHECKS_REQUIRED', message: '尚未执行真实预检（prechecks.json 缺失）：配额/可售/EPS/冲突状态未知。', advice: '在资源选购阶段执行 solution_workbench action=precheck（传入 plan 资源清单）后重新校验。' }];
+    if (String(pc.solution_id) !== String(c.release.id) || String(pc.release_version) !== String(c.release.version) || Number(pc.config_version) !== Number(c.configVersion || 1)) {
+      return [{ code: 'PRECHECKS_STALE', message: '预检证据与当前发布版本/配置不一致（配置已变更后须重检）。', advice: '参数变更后重新执行 action=precheck。' }];
+    }
+    if (pc.plan_digest !== c.release.checksum || !Array.isArray(pc.items) || pc.items.length < 13
+      || pc.all_known !== true || pc.all_pass !== true || pc.items.some((x) => x?.status !== 'pass')) {
+      return [{ code: 'PRECHECKS_INVALID', message: '预检证据摘要或完整性检查未通过；未知、失败或缺项均不可部署。', advice: '重新执行 action=precheck 并检查所有预检项。' }];
+    }
+    const unknownItems = (pc.items || []).filter((x) => x?.status === 'unknown').map((x) => x?.item);
+    const failItems = (pc.items || []).filter((x) => x?.status === 'fail').map((x) => x?.item);
+    const out = [];
+    if (unknownItems.length) out.push({ code: 'PRECHECKS_UNKNOWN', message: `存在 ${unknownItems.length} 项未知预检（${unknownItems.join('、')}）：未知即不可部署（红线）。`, advice: '修复凭据/通道（/wb credstatus）后重新执行 action=precheck。' });
+    if (failItems.length) out.push({ code: 'PRECHECKS_FAIL', message: `存在 ${failItems.length} 项未通过预检（${failItems.join('、')}）。`, advice: '按各项 reason/advice 调整配置或提交配额工单，随后重新预检。' });
+    return out;
+  };
+  // Match the DSH native workbench bridge contract: nested calls use the root
+  // executor and do not re-enter the active Agent's model-turn view/log scope.
+  const nativeReadTool = createNativeReadTool(ctx.tools?.execute?.bind(ctx.tools), {
+    makeId: () => `sac-precheck-${randomBytes(8).toString('hex')}`
+  });
+  const runFixedPrechecks = async ({ session, epsAcknowledged }) => {
+    if (credentialsDisabled) throw new Error('当前独立开发环境未启用华为云凭据，无法执行真实预检。');
+    const workspace = path.resolve(deploymentsRoot, String(session.id), 'config-' + Number(session.configVersion || 1));
+    const derived = await deriveTerraformPrecheckPlan({ workspace, release: session.release, config: session.config });
+    let authProjectsPromise;
+    const nativeCloud = createCloudApi({
+      getCredentials: resolveHuaweiCreds, region: derived.region,
+      nativeProjects: async () => {
+        if (!authProjectsPromise) authProjectsPromise = nativeReadTool('aishell__auth', {}).then((auth) => auth.projects);
+        return authProjectsPromise;
+      },
+      nativeRequest: ({ method, url }) => nativeReadTool('aishell__openapi_request', { method, url })
+    });
+    const r = await nativeCloud.runPrechecks({ region: derived.region, plan: derived.plan, epsAcknowledged });
+    if (derived.unknown.length) {
+      r.items.push({ item: 'template_plan', api: 'verified Terraform HCL parser', status: 'unknown', reason: derived.unknown.join('；'),
+        evidence: { checked_at: new Date().toISOString(), api: 'verified Terraform HCL parser' } });
+      r.allKnown = false;
+      r.allPass = false;
+    } else {
+      r.items.push({ item: 'template_plan', api: 'verified Terraform HCL parser', status: 'pass',
+        summary: { region: derived.region, resourceTypes: Object.entries(derived.plan).filter(([, value]) => value && typeof value === 'object' && 'count' in value).map(([key, value]) => `${key}:${value.count}`) },
+        evidence: { checked_at: new Date().toISOString(), api: 'verified Terraform HCL parser' } });
+    }
+    const dir = path.resolve(deploymentsRoot, String(session.id), 'config-' + Number(session.configVersion || 1));
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'prechecks.json');
+    const doc = {
+      precheck_version: 1,
+      session_id: session.id, solution_id: session.release.id, release_version: session.release.version,
+      config_version: Number(session.configVersion || 1), region: r.region, project_id: r.projectId,
+      checked_at: new Date().toISOString(),
+      plan_digest: session.release.checksum || null,
+      source: 'verified Terraform workspace; resource inputs derived from HCL',
+      items: (r.items || []).map((x) => ({ item: x.item, status: x.status, api: x.api, reason: x.reason || null, advice: x.advice || null, evidence: x.evidence || null, summary: x.summary || null })),
+      all_known: r.allKnown, all_pass: r.allPass
+    };
+    fs.writeFileSync(file, JSON.stringify(doc, null, 2));
+    return { ...r, file, unknownItems: (r.items || []).filter((x) => x.status === 'unknown').map((x) => x.item), failItems: (r.items || []).filter((x) => x.status === 'fail').map((x) => x.item) };
+  };
+  const obsStore = createObsStore({
+    cloud,
+    bucket: cfg.obsBucket || 'solution-workbench',
+    prefix: 'solution-workbench',
+    localDir: path.dirname(cfg.dataFile)
+  });
+  // The panel receives this capability over its same-origin read channel.
+  // Mutating operations never execute from GET requests.
+  const panelMutationToken = randomBytes(32).toString('hex');
+
+  const engine = createEngine({
+    dataFile: cfg.dataFile, stepMs: cfg.stepMs, quoteTtlMin: cfg.quoteTtlMin, sessionLimit: cfg.sessionLimit,
+    solutions,
+    mode: cfg.mode,
+    publishedValidate: (c, { sol }) => {
+      const errors = [];
+      for (const [key, field] of Object.entries(sol.schema || {})) {
+        if (!parameterValueAllowed(field, c.config[key])) errors.push({ code: 'PARAM_OUT_OF_SCHEMA', message: `参数「${field.label || key}」缺失或超出固定模板白名单。` });
+      }
+      for (const error of precheckGateErrors(c)) errors.push(error);
+      return { errors };
+    },
+    adapters: cfg.mode === 'real' ? {
+      bssQuote: async ({ items }) => {
+        // BSS 询价适配器：items={type,name,spec,count,region,billing,term} → cloudapi.bssPriceEstimate
+        const r = await cloud.bssPriceEstimate(items);
+        if (!r.ok) return r;
+        return { ok: true, total: r.total, currency: r.currency, items: (items || []).map((it) => ({ name: it.name, amount: null })) };
+      },
+      validate: (c, { sol, d }) => {
+        // 配额适配器（同步签名——引擎 runValidate 是同步的，真实 BSS/ECS 查询由 Agent 经 openapi_request 做异步补填）
+        // 此处只做可同步判定的结构校验；真实配额/可售/归属预检由 action=precheck 写入 prechecks.json 后在此门同步读取
+        const errors = [];
+        if (d) {
+          for (const r of d.resources) if (!r.name) errors.push({ code: 'DESIGN_INVALID', message: '方案存在未命名资源' });
+        } else {
+          for (const [k, f] of Object.entries(sol.schema)) {
+            if (!parameterValueAllowed(f, c.config[k])) errors.push({ code: 'PARAM_OUT_OF_SCHEMA', message: `参数「${f.label}」的值 ${c.config[k]} 不在固定模板允许范围内` });
+          }
+        }
+        // 固定模板（release）会话：真实预检证据门——缺失/过期/未知/失败均阻断部署
+        if (c.release) for (const e of precheckGateErrors(c)) errors.push(e);
+        return { errors };
+      }
+      // deployExecutor 不注入：真实部署走 Agent terraform 通道（引擎守卫会给出 REAL_DEPLOY_CHANNEL 指引）
+    } : null,
+    onEvent: ({ name, extra }) => telemetryRecord({ name, extra })
+  });
+  const loaded = engine.load();
+  if (!loaded && cfg.mode === 'real') {
+    // 本地无状态：从客户 OBS 恢复实例索引灌回引擎（异步非阻塞；真实资源状态仍以 RFS State 为准）。
+    obsStore.recover().then((r) => {
+      if (r?.ok && Array.isArray(r.solutions)) engine.hydrateInstances(r.solutions);
+    }).catch(() => {});
+  }
+  if (typeof ctx.tools.guard === 'function') {
+    const previewGuard = previewOnlyExecutionGuard(engine);
+    ctx.effect(() => ctx.tools.guard((execution) => {
+      const denied = previewGuard(execution);
+      if (denied) return denied;
+      const session = engine.deploymentSession(engine.boundSession(execution?.agent?.id));
+      if (!session?.release) return undefined;
+      const name = String(execution.name || '').replace(/^aishell__/, '').toLowerCase();
+      if (name === 'openapi_request' && !['GET', 'HEAD'].includes(String(execution.arguments?.method || 'GET').toUpperCase())) {
+        return '固定方案资源变更必须使用原生 Terraform 计划和审批通道，不能通过 OpenAPI 写请求绕过。';
+      }
+      if (!['terraform_apply', 'terraform_destroy'].includes(name)) return undefined;
+      const directory = path.resolve(path.dirname(cfg.dataFile), 'deployments', session.id, 'config-' + session.configVersion);
+      try {
+        if (fs.realpathSync(String(execution.arguments?.deployment || '')) !== fs.realpathSync(directory)) {
+          return '固定方案只能在当前会话及配置版本的已核验工作区执行。';
+        }
+        const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'solution-manifest.json'), 'utf8'));
+        if (manifest.sessionId !== session.id || manifest.solutionId !== session.release.id
+          || manifest.version !== session.release.version || manifest.configVersion !== session.configVersion
+          || manifest.checksum !== session.release.checksum || manifest.templateFiles?.length !== 1) {
+          return '固定方案执行清单与当前发布版本或配置不一致，请重新准备工作区。';
+        }
+        const templateFile = manifest.templateFiles[0];
+        if (path.basename(templateFile) !== templateFile) return '固定方案模板路径无效。';
+        const digest = (file) => createHash('sha256').update(fs.readFileSync(path.join(directory, file))).digest('hex');
+        const unexpected = fs.readdirSync(directory).some((file) =>
+          (file !== templateFile && /\.tf(?:\.json)?$/.test(file))
+          || (file !== 'solution.auto.tfvars.json' && /^(?:terraform\.tfvars(?:\.json)?|.+\.auto\.tfvars(?:\.json)?)$/.test(file)));
+        if (unexpected || digest(templateFile) !== manifest.checksum
+          || digest('solution.auto.tfvars.json') !== manifest.variablesChecksum) {
+          return '固定方案模板或参数已被修改，禁止执行；请重新 prepare、plan 和询价。';
+        }
+        if (name === 'terraform_apply') {
+          const errors = precheckGateErrors(session);
+          if (errors.length) return '固定方案真实预检尚未通过：' + errors.map((error) => error.message).join('；');
+        }
+      } catch { return '无法核验固定方案执行工作区，已阻止资源变更。'; }
+      return undefined;
+    }), 'ai-deploy-workbench: fixed solution execution guard');
+  }
+  engine.resumeRunning();
+  ctx.effect(() => () => engine.dispose());
+
+  // 业务对象双写 OBS（§9；离线/无凭据时自动本地兜底，不阻断业务）
+  const persistToObs = async (event) => {
+    try {
+      if (event.name === 'session_created' || event.name === 'design_selected' || event.name === 'solution_imported') {
+        const c = engine.overview({}).payload?.view?.conversation;
+        if (c) await obsStore.putSession(c);
+      }
+      if (event.name === 'design_submitted' || event.name === 'solution_imported') {
+        // design 对象从引擎 listDesigns 取最新
+        const r = engine.listDesigns({});
+        const latest = r?.payload?.designs?.[0];
+        if (latest) await obsStore.putDesign(latest);
+      }
+      if (event.name === 'deploy_task_status' || event.name === 'uninstall_result' || event.name === 'ops_action_result') {
+        // 实例状态已变更：deploy_task_status 的 ev 先于 db.instances 写入，故延迟到下一宏任务读取完整快照；
+        // putInstance 为幂等 upsert，逐条落盘不阻断业务。
+        setImmediate(async () => {
+          try {
+            for (const inst of engine.instancesSnapshot()) await obsStore.putInstance(inst);
+          } catch { /* 持久化失败不阻断业务（ST-06） */ }
+        });
+      }
+    } catch { /* 持久化失败不阻断业务（ST-06） */ }
+  };
+  const telemetryRecord = ({ name, extra }) => { if (config.telemetry === true) telemetry.record({ name, extra }); if (cfg.mode === 'real') persistToObs({ name, extra }); };
+
+  const engine2 = null; void engine2;
+  // 华为云身份核验只返回状态和可见项目数量。
+  async function credentialStatus() {
+    const pair = await resolveHuaweiCreds();
+    const verifier = (await nativeCredentialReader)?.verify;
+    const iam = pair && verifier ? await verifier(pair, { region: 'global', timeoutMs: 8000 }).catch(() => null) : null;
+    return {
+      ok: true,
+      configured: !!pair,
+      iamVerified: iam?.ok === true,
+      projectCount: iam?.ok ? iam.account.projects.length : null,
+      storageMode: obsStore.mode(),
+      note: iam?.ok ? '已通过华为云 IAM 只读身份核验。'
+        : pair ? '已配置华为云凭证，尚未通过 IAM 核验。' : '未配置华为云凭证。'
+    };
+  }
+
+  // ============ 公共 Skills 注册（TF-07/R5） ============
+  ctx.inject(['skills'], (scope) => {
+    const count = registerWorkbenchSkills(scope);
+    if (count) console.log(`[aiwb] registered ${count} workbench skills`);
+  });
+
+  // ============ OBS 桶探测（启动异步执行，不阻塞插件加载） ============
+  if (cfg.mode === 'real' && config.obsBucket) obsStore.ensureBucket().then((r) => {
+    if (!r.ok && r.error?.code !== 'BUCKET_NOT_FOUND') console.warn('[aiwb] OBS ensureBucket:', r.error?.code);
+  }).catch(() => {});
+
+  const OUT = { schema: { type: 'object', properties: {}, additionalProperties: true }, render };
+  const tool = (definition) => {
+    const execute = definition.execute;
+    const normalized = {
+      ...definition,
+      async execute(args, context) {
+        const result = await execute(args, context);
+        return JSON.parse(JSON.stringify(result));
+      }
+    };
+    return ctx.tools.register(defineTool ? defineTool(normalized) : normalized);
+  };
+  const solutionList = () => Object.values(solutions).map((s) => ({ id: s.id, name: s.name, templateId: s.templateId }));
+
+  const fail = (code, message) => ({ ok: false, error: { code, message } });
+  const loadEntryRelease = async (solutionId, version) => {
+    if (!solutionId) return fail('BAD_SOLUTION', '缺少 Solution ID。');
+    try {
+      const release = await catalog.resolve(solutionId, version);
+      if (!release) return fail('BAD_SOLUTION_VERSION', '方案不存在、版本无效或已下线。');
+      return { ok: true, release };
+    } catch {
+      return fail('ASSET_UNAVAILABLE', '无法读取或校验已发布的 Terraform，请重试或联系运营人员。');
+    }
+  };
+  const resolveEntry = async (solutionId, requestedVersion) => {
+    const result = await loadEntryRelease(solutionId, requestedVersion);
+    if (!result.ok) return result;
+    const { id, version, previewOnly } = result.release;
+    fs.mkdirSync(cfg.entryWorkspacePath, { recursive: true });
+    return { ok: true, payload: { solutionId: id, version, previewOnly: previewOnly === true, workspacePath: cfg.entryWorkspacePath } };
+  };
+  const enter = async ({ solutionId, version, dshSessionId, demo = false, resume = false }) => {
+    if (!solutionId) return fail('BAD_SOLUTION', '缺少 Solution ID。');
+    if (resume) {
+      const existing = engine.boundSession(dshSessionId);
+      if (!existing?.release) return fail('DSH_SESSION_UNBOUND', '此对话未绑定可恢复的发布方案。');
+      if (existing.release.id !== solutionId || existing.release.version !== version) {
+        return fail('SESSION_IN_USE', '此对话已绑定其他方案或版本。');
+      }
+      return engine.overview({ sessionId: existing.id });
+    }
+    if (demo) return engine.entry({ solutionId, version, dshSessionId });
+    const result = await loadEntryRelease(solutionId, version);
+    if (!result.ok) return result;
+    if (!dshSessionId) return fail('DSH_SESSION_REQUIRED', '请从 AI Shell 打开入口并绑定专属对话。');
+    return engine.openRelease(result.release, dshSessionId);
+  };
+
+  const scopeArgs = (args, execution) => {
+    if (!execution?.agent?.id) return null;
+    const session = engine.boundSession(execution.agent.id);
+    if (!session || (args.sessionId && args.sessionId !== session.id)) return null;
+    return { ...args, sessionId: session.id };
+  };
+
+  // —— 工具 1：方案规划与资源配置（含会话管理、工作台入口）——
+  tool({
+    name: 'solution_workbench',
+    description: '华为云解决方案实践固定方案规划与资源配置。'
+      + '固定 RFS 模板只允许调整模板 Schema 白名单参数，不可增删资源或修改拓扑。'
+      + 'action=overview 查看方案与当前配置；config 修改参数（先 quote 询价，参数变化会使原报价失效）；'
+      + '固定发布方案使用 action=workspace 获取 AI Shell 原生 Terraform 工作区，再 create_deployment、action=prepare、terraform_init/validate_design/plan/price_resources 按序规划；previewOnly 版本禁止 apply。'
+      + 'validate 配额预检；sessions/new_session/rename_session/archive_session/delete_session 管理历史会话（删除会话不影响实例）；'
+      + 'entry 打开已发布方案（指定 Solution ID 和可选版本）；ops 查询当前绑定实例的运维快照。',
+    parameters: {
+      action: { type: 'string', required: true, description: 'overview | workspace | prepare | config | quote | precheck | validate | sessions | set_stage | rename_session | archive_session | delete_session | entry | ops' },
+      sessionId: { type: 'string', description: '可省略，省略时使用当前 DSH 对话所绑定的业务会话' },
+      solutionId: { type: 'string', description: 'entry：运营后台已发布的方案标识' },
+      version: { type: 'string', description: 'entry：已发布的方案版本' },
+      key: { type: 'string', description: 'config：参数名（以 overview 返回的 Schema 为准）' },
+      value: { type: 'string', description: 'config：参数值（必须在模板 Schema 允许范围内）' },
+      stage: { type: 'string', description: 'set_stage：plan|select|deliver|use|ops' },
+      name: { type: 'string', description: 'rename_session：新会话名称' },
+      archived: { type: 'boolean', description: 'archive_session：true 归档 / false 恢复' },
+      q: { type: 'string', description: 'sessions：按名称搜索' },
+      redeployFrom: { type: 'string', description: 'new_session：复用某历史会话配置再次部署（报价与任务不继承）' },
+      plan: { type: 'object', additionalProperties: true, description: '兼容字段；固定方案预检忽略模型传入值，只从已验摘要 Terraform 工作区提取资源清单。' },
+      epsAcknowledged: { type: 'boolean', description: 'precheck：模板无 EPS 变量且客户显式确认使用默认企业项目时传 true（证据中记录声明）' }
+    },
+    output: OUT,
+    async execute(args, execution) {
+      if (args.action === 'entry') {
+        return wrap(await enter({ solutionId: args.solutionId, version: args.version, dshSessionId: execution?.agent?.id }));
+      }
+      if (args.action === 'workspace') {
+        const session = engine.deploymentSession(engine.boundSession(execution?.agent?.id));
+        if (!session?.release) return wrap(fail('WORKBENCH_UNBOUND', '当前对话未绑定已发布固定方案。'));
+        const directory = path.resolve(path.dirname(cfg.dataFile), 'deployments', session.id, 'config-' + session.configVersion);
+        return { ok: true, directory, solutionId: session.release.id, version: session.release.version,
+          configVersion: session.configVersion, previewOnly: session.release.previewOnly === true,
+          summary: session.release.previewOnly
+            ? '仅预览版本：可创建工作区、校验、plan 和询价；禁止 terraform_apply。'
+            : '固定工作区已定位。创建后先 prepare，再 init、设计校验、plan 和真实报价；apply 前必须展示并获得本次变更授权。' };
+      }
+      if (args.action === 'prepare') {
+        const session = engine.deploymentSession(engine.boundSession(execution?.agent?.id));
+        if (!session?.release) return wrap(fail('WORKBENCH_UNBOUND', '当前对话未绑定已发布固定方案。'));
+        try {
+          const prepared = await prepareFixedDeployment({
+            release: session.release, config: session.config, configVersion: session.configVersion,
+            sessionId: session.id, root: path.join(path.dirname(cfg.dataFile), 'deployments'), catalogDir: cfg.catalogDir
+          });
+          return { ok: true, ...prepared, summary: '已生成摘要核验后的固定模板工作区，可使用宿主 Terraform 工具执行 init、plan 和真实询价。必填敏感变量需经安全机制提供。' };
+        } catch (error) {
+          return wrap(fail('PREPARE_FAILED', error.message));
+        }
+      }
+      if (args.action === 'precheck') {
+        const session = engine.boundSession(execution?.agent?.id);
+        if (!session?.release) return wrap(fail('WORKBENCH_UNBOUND', '当前对话未绑定已发布固定方案。'));
+        try {
+          const result = await runFixedPrechecks({ session, epsAcknowledged: args.epsAcknowledged === true });
+          const unknown = result.unknownItems.join('、') || '无';
+          const failed = result.failItems.join('、') || '无';
+          return wrap({ ok: true, ...result, unknown, failed,
+            summary: result.allPass
+              ? `真实预检 ${result.items.length} 项全部通过；证据已写入 prechecks.json（绑定 config-${session.configVersion}）。执行 action=validate 刷新校验。`
+              : result.allKnown
+                ? `预检存在未通过项（${failed}）；证据已写入 prechecks.json。按各项 reason/advice 调整后重跑。`
+              : `预检存在未知项（${unknown}）——未知即不可部署（红线）。证据已写入 prechecks.json；检查凭据/通道（/wb credstatus）后重跑。` });
+        } catch (error) {
+          return wrap(fail('PRECHECK_FAILED', error.message));
+        }
+      }
+      if (args.action === 'sessions') return wrap(engine.sessions(args));
+      if (['bind', 'new_session'].includes(args.action)) return wrap(fail('USE_FIXED_ENTRY', '请使用已发布固定方案入口。'));
+      args = scopeArgs(args, execution);
+      if (!args) return wrap(fail('WORKBENCH_UNBOUND', '当前对话未绑定方案，请打开已发布方案或从统管控制台选择实例。'));
+      switch (args.action) {
+        case 'overview': return wrap(engine.overview(args));
+        case 'config': return wrap(engine.updateConfig(args));
+        case 'quote': return wrap(await engine.quote(args));
+        case 'validate': return wrap(engine.validate(args));
+        case 'set_stage': return wrap(engine.setStage(args));
+        case 'rename_session': return wrap(engine.renameSession(args));
+        case 'archive_session': return wrap(engine.archiveSession(args));
+        case 'delete_session': return wrap(engine.deleteSession(args));
+        case 'ops': return wrap(engine.ops(args));
+        default:
+          return { ok: false, error: { code: 'BAD_ACTION', message: `未知 action：${args.action}` }, summary: `未知 action：${args.action}` };
+      }
+    }
+  });
+
+  // —— 工具 2：部署交付（确认 → 提交 → 进度/诊断/重试）——
+  tool({
+    name: 'solution_deploy',
+    description: 'AI 商用部署工作台·部署交付（模拟 RFS，不创建真实资源）。'
+      + 'submit 提交部署：必须先有有效报价（solution_workbench action=quote）且校验通过；confirm=true 仅在向用户展示最终配置与费用并获得明确同意后传入。'
+      + 'status 查询任务进度；diagnose 诊断失败原因；retry 按修复卡 repairKey 授权重试（仅超时类故障可自动重试，VPC/名称冲突需工单）；'
+      + 'decline 拒绝修复；arm_fault 预置模拟故障用于演示异常流程（仅模拟环境）。',
+    parameters: {
+      action: { type: 'string', required: true, description: 'submit | status | diagnose | retry | decline | arm_fault' },
+      sessionId: { type: 'string', description: '目标会话 ID；省略时使用最近活跃会话' },
+      confirm: { type: 'boolean', description: 'submit：用户明确同意配置与费用后设为 true' },
+      repairKey: { type: 'string', description: 'retry/decline：修复授权卡 key（diagnose 结果或失败卡片中给出）' },
+      kind: { type: 'string', description: 'arm_fault：timeout | vpc | name' }
+    },
+    output: OUT,
+    async execute(args, execution) {
+      args = scopeArgs(args, execution);
+      if (!args) return wrap(fail('WORKBENCH_UNBOUND', '当前对话未绑定固定方案。'));
+      switch (args.action) {
+        case 'submit': return wrap(engine.deploy(args));
+        case 'status': return wrap(engine.task(args));
+        case 'diagnose': return wrap(engine.diagnose(args));
+        case 'retry': return wrap(engine.retry(args));
+        case 'decline': return wrap(engine.declineRepair(args));
+        case 'arm_fault': return wrap(engine.armFault(args));
+        default:
+          return { ok: false, error: { code: 'BAD_ACTION', message: `未知 action：${args.action}` }, summary: `未知 action：${args.action}` };
+      }
+    }
+  });
+
+  // —— 工具 3：方案实例管理（与会话解耦）——
+  tool({
+    name: 'solution_instances',
+    description: 'AI 商用部署工作台·方案实例（与会话解耦：删除历史会话后实例仍可查询与卸载）。'
+      + 'list 实例列表；get 实例详情（状态、关联资源、应用访问地址——部署成功后由 RFS 输出生成，已卸载实例不提供地址）；'
+      + 'uninstall 卸载方案：释放计算/存储/网络资源，不可逆；agree 与 confirm 均为 true 仅在向用户说明风险并获得双重确认后传入。',
+    parameters: {
+      action: { type: 'string', required: true, description: 'list | get | uninstall' },
+      id: { type: 'string', description: 'get/uninstall：实例 ID（如 INS-0001）' },
+      agree: { type: 'boolean', description: 'uninstall：用户确认资源释放风险后设为 true' },
+      confirm: { type: 'boolean', description: 'uninstall：用户二次确认后设为 true' }
+    },
+    output: OUT,
+    async execute(args) {
+      switch (args.action) {
+        case 'list': {
+          const result = engine.instances(args);
+          return wrap({ ...result, payload: { ...result.payload, summary: '工作台本地实例索引，模拟记录已标注。当前结果未查询华为云资源。' } });
+        }
+        case 'get': return wrap(engine.instance(args));
+        case 'uninstall': return wrap(engine.uninstall(args));
+        default:
+          return { ok: false, error: { code: 'BAD_ACTION', message: `未知 action：${args.action}` }, summary: `未知 action：${args.action}` };
+      }
+    }
+  });
+
+  // —— 工具 5：控制台逻辑接口（§6 双向联动：open/close/update/restore/get/status）——
+  tool({
+    name: 'solution_panel',
+    description: '解决方案实践工作台·控制台逻辑接口：open/restore 打开右侧控制台；close 关闭控制台（不影响部署任务与云资源）；'
+      + 'update 刷新面板数据；get 获取当前方案对象（方案/配置/报价/任务/实例）；status 查看当前业务状态摘要。'
+      + '按业务事件调用（方案选定/部署授权/运维请求时打开；简单查询不强制打开）。',
+    parameters: {
+      action: { type: 'string', required: true, description: 'open | close | update | restore | get | status' },
+      sessionId: { type: 'string', description: '目标会话 ID；省略用最近活跃会话' }
+    },
+    output: OUT,
+    async execute(args, execution) {
+      args = scopeArgs(args, execution);
+      if (!args) return wrap(fail('WORKBENCH_UNBOUND', '当前对话未绑定固定方案。'));
+      const r = wrap(engine.overview({ sessionId: args.sessionId }));
+      switch (args.action) {
+        case 'open': case 'restore':
+          return { ...r, panel: { action: 'open' }, summary: '已打开解决方案控制台' };
+        case 'close':
+          return { ...r, panel: { action: 'close' }, summary: '已关闭解决方案控制台（不影响部署任务与云资源）' };
+        case 'update': case 'get': case 'status':
+        default:
+          return r;
+      }
+    }
+  });
+
+  // ============ /wb 面板命令族（Client 经 ctx.remote.commands.execute 调用；不产生模型消息） ============
+  // 面板与 Agent 工具共用同一引擎实例：同一份业务状态（PRD §3.2）。
+  const wbResult = (ok, data) => ({ kind: ok ? 'success' : 'error', text: JSON.stringify(data) });
+  ctx.commands.register({
+    name: 'wb',
+    description: '解决方案 AI 工作台数据命令（插件内部 API）：面板与 Agent 共用同一业务引擎',
+    input: { hint: '<get|entry|set|quote|validate|stage|deploy|retry|decline|ops|resize|bind|sessions|dshsessions|newsession|uninstall|credstatus|track|events> …' },
+    handler: async ({ rawInput }) => {
+      try {
+        const line = String(rawInput || '').trim();
+        const parts = line.split(/\s+/);
+        const sub = (parts[0] || '').toLowerCase();
+        const rest = parts.slice(1);
+        const sidOf = () => (rest.find((x) => x.startsWith('sid:')) || '').slice(4) || undefined;
+        switch (sub) {
+          case 'get': return wbResult(true, engine.overview({ sessionId: sidOf() }));
+          case 'entry': return wbResult(true, engine.entry({ solutionId: rest[0], dshSessionId: (rest[1] || '').startsWith('dsh:') ? rest[1].slice(4) : undefined }));
+          case 'set': {
+            const value = rest.slice(1).join(' ');
+            return wbResult(true, engine.updateConfig({ sessionId: sidOf(), key: rest[0], value, source: 'form' }));
+          }
+          case 'quote': return wbResult(true, await engine.quote({ sessionId: sidOf() }));
+          case 'validate': return wbResult(true, engine.validate({ sessionId: sidOf() }));
+          case 'stage': return wbResult(true, engine.setStage({ sessionId: sidOf(), stage: rest[0] }));
+          case 'deploy': return wbResult(true, engine.deploy({ sessionId: sidOf(), confirm: true })); // 面板确认弹窗「确认部署」按钮（用户显式授权）
+          case 'retry': return wbResult(true, engine.retry({ sessionId: sidOf(), repairKey: rest[0] }));
+          case 'decline': return wbResult(true, engine.declineRepair({ sessionId: sidOf(), repairKey: rest[0] }));
+          case 'ops': return wbResult(true, engine.ops({ sessionId: sidOf() }));
+          case 'bind': return wbResult(true, engine.bind({ sessionId: sidOf(), dshSessionId: (rest[0] || '').replace(/^dsh:/, '') }));
+          case 'sessions': return wbResult(true, engine.sessions({}));
+          case 'uninstall': return wbResult(true, engine.uninstall({ id: rest[0], agree: true, confirm: true })); // 面板双重确认弹窗后的「确认卸载」
+          case 'credstatus': return wbResult(true, await credentialStatus());
+          case 'track': {
+            // 前端点击/展示类事件（CLIENT_EVENTS 白名单；业务结果事件仅由引擎产生）
+            const name = rest[0];
+            if (!CLIENT_EVENTS.has(name)) return wbResult(false, { ok: false, error: { code: 'EVENT_NOT_ALLOWED', message: `事件 ${name} 不在前端上报白名单` } });
+            let extra = {};
+            try { extra = JSON.parse(decodeURIComponent(rest.slice(1).join(' ')) || '{}'); } catch { /* extra 忽略 */ }
+            if (config.telemetry === true) telemetry.record({ name, extra });
+            return wbResult(true, { ok: true });
+          }
+          case 'events': return wbResult(true, { ok: true, data: telemetry.export() });
+          default:
+            return { kind: 'error', text: `未知 wb 子命令：${sub}（可用：get entry set quote validate stage deploy retry decline ops bind sessions uninstall track events）` };
+        }
+      } catch (e) {
+        return { kind: 'error', text: `wb 命令执行异常：${e?.message || e}` };
+      }
+    }
+  });
+
+  // —— 人工命令 /workbench（保留 V0.1 行为，不产生模型消息）——
+  ctx.commands.register({
+    name: 'workbench',
+    description: 'AI 商用部署工作台：查看当前方案部署状态概览（new 新会话 / sessions 会话列表 / instances 实例列表）',
+    input: { hint: '[new|sessions|instances]' },
+    handler: ({ rawInput }) => {
+      const sub = String(rawInput || '').trim().toLowerCase();
+      if (sub === 'new') {
+        const r = engine.newSession({});
+        if (!r.ok) return { kind: 'error', text: r.error.message };
+        const sv = engine.session({ sessionId: r.payload.sessionId });
+        const name = sv.ok ? sv.payload.view.conversation.name : r.payload.sessionId;
+        return { kind: 'success', text: `已创建新会话「${name}」，可在对话中让助手开始规划与配置。` };
+      }
+      if (sub === 'sessions') {
+        const r = engine.sessions({});
+        const lines = r.payload.sessions.map((s) => `· ${s.name} —— ${s.status}（${s.id}）`);
+        return { kind: 'success', text: lines.length ? `历史会话 ${lines.length} 条：\n${lines.join('\n')}` : '暂无历史会话。' };
+      }
+      if (sub === 'instances') {
+        const r = engine.instances();
+        const lines = r.payload.instances.map((i) => `· ${i.label} —— ${i.state}（${i.id}）`);
+        return { kind: 'success', text: lines.length ? `方案实例 ${lines.length} 个：\n${lines.join('\n')}` : '暂无方案实例（初始为空；部署成功后自动创建）。' };
+      }
+      const r = engine.overview({});
+      if (!r.ok) return { kind: 'error', text: r.error.message };
+      const v = r.payload.view;
+      const q = v.quote ? `报价 ¥${v.quote.total} ${v.quote.unit}（${v.quote.status === 'valid' ? '有效' : '已失效'}）` : '无有效报价';
+      return {
+        kind: 'success',
+        text: `【AI 商用部署工作台 · 模拟环境】\n方案：${v.solution.name}（固定模板 ${v.solution.templateId}）\n会话：${v.conversation.name} · ${v.conversation.status} · 阶段 ${v.conversation.stage}\n配置：${v.config.spec} / ${v.config.disk}GB / ${v.config.band}Mbps / ${v.config.region} / ${v.config.billing}\n${q}\n提示：在对话中让助手"调整配置/询价/部署/查看实例"，或输入 /workbench new 开始新部署。`
+      };
+    }
+  });
+
+  // ============ 方案 Prompt 注入（AI-01/05：通用 Agent → 方案专属助手） ============
+  ctx.systemPrompt.section({
+    name: 'solution-workbench',
+    order: 500,
+    interpolate: false,
+    text: ({ agent }) => buildPromptSection(engine, agent?.id, verifiedTerraformBinary(cfg.dataFile))
+  });
+
+  // ============ /api/aiwb 面板数据 API（connection 共享 fetch 通道；写法对齐 aishell-dsh-deeplink） ============
+  // 面板与 Agent 工具共用同一引擎实例（单一事实源）；GET 只读，POST 写入。
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/aiwb',
+    methods: ['GET', 'POST'],
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      try {
+        const url = new URL(request.url, 'http://aiwb.invalid');
+        let params = Object.fromEntries(url.searchParams.entries());
+        if (request.method === 'POST') {
+          const raw = await request.text();
+          if (raw.length > 16384) throw new Error('面板请求超出大小限制。');
+          const body = raw ? JSON.parse(raw) : {};
+          if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('面板请求格式无效。');
+          if (request.headers.get('x-aiwb-token') !== panelMutationToken) {
+            return new Response(JSON.stringify({ ok: false, error: { code: 'PANEL_AUTH_REQUIRED', message: '面板授权已失效，请刷新后重试。' } }), {
+              status: 403, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
+            });
+          }
+          params = body;
+        }
+        const q = (k) => params[k] == null || params[k] === '' ? undefined : String(params[k]);
+        const action = q('action') || 'get';
+        const readActions = new Set(['get', 'credstatus', 'instance', 'dshsessions', 'mine', 'designs', 'events', 'cost', 'ops', 'sessions', 'resolveentry']);
+        if (request.method === 'GET' && !readActions.has(action)) {
+          return new Response(JSON.stringify({ ok: false, error: { code: 'POST_REQUIRED', message: '此操作需要通过已授权的面板交互提交。' } }), {
+            status: 405, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', allow: 'POST' }
+          });
+        }
+        let r;
+        let evidenceSession = null;
+        switch (action) {
+          case 'get': {
+            const scoped = q('dsh') ? engine.boundSession(q('dsh')) : null;
+            evidenceSession = scoped;
+            r = q('dsh') && !scoped ? fail('WORKBENCH_UNBOUND', '当前对话未绑定固定方案。') : engine.overview({ sessionId: scoped?.id || q('sid') });
+            break;
+          }
+          case 'resolveentry': r = await resolveEntry(q('solution_id'), q('version')); break;
+          case 'entry':
+            r = await enter({
+              solutionId: q('solution_id'),
+              version: q('version'),
+              dshSessionId: q('dsh'),
+              demo: q('demo') === 'true' && cfg.mode === 'mock',
+              resume: params.resume === true
+            });
+            break;
+          case 'set': r = engine.updateConfig({ sessionId: q('sid'), key: q('key'), value: q('value'), source: 'form' }); break;
+          case 'quote': r = await engine.quote({ sessionId: q('sid') }); break;
+          case 'workflow': {
+            const session = engine.boundSession(q('dsh'));
+            r = session?.id === q('sid')
+              ? fixedWorkflow(session, q('operation'), q('dsh'))
+              : fail('WORKBENCH_UNBOUND', '操作必须绑定当前方案对话。');
+            break;
+          }
+          case 'validate': r = engine.validate({ sessionId: q('sid') }); break;
+          case 'precheck': {
+            const session = q('dsh') ? engine.boundSession(q('dsh')) : null;
+            if (!session?.release || session.id !== q('sid')) r = fail('WORKBENCH_UNBOUND', '预检必须在当前发布方案会话中发起。');
+            else {
+              try { r = { ok: true, payload: await runFixedPrechecks({ session, epsAcknowledged: params.epsAcknowledged === true }) }; }
+              catch (error) { r = fail('PRECHECK_FAILED', error.message); }
+            }
+            break;
+          }
+          case 'stage': r = engine.setStage({ sessionId: q('sid'), stage: q('stage') }); break;
+          case 'deploy': r = engine.deploy({ sessionId: q('sid'), confirm: q('confirm') === 'true' }); break;
+          case 'retry': r = engine.retry({ sessionId: q('sid'), repairKey: q('key') }); break;
+          case 'decline': r = engine.declineRepair({ sessionId: q('sid'), repairKey: q('key') }); break;
+          case 'ops': r = engine.ops({ sessionId: q('sid') }); break;
+          case 'dshsessions': r = engine.dshSessions({ sessionId: q('sid') }); break;
+          case 'newsession': r = engine.newSession({ solutionId: q('solution_id') || undefined }); break;
+          case 'mine': r = engine.mine({ q: q('q'), status: q('status'), solutionType: q('type') }); break;
+          case 'instance': r = engine.instance({ id: q('id') }); break;
+          case 'openops': r = engine.openOperation({ instanceId: q('id'), dshSessionId: q('dsh') }); break;
+          case 'redeploy': {
+            const previous = engine.releaseForInstance(q('id'));
+            r = previous
+              ? await enter({ solutionId: previous.solutionId, dshSessionId: q('dsh') })
+              : fail('INSTANCE_NOT_FOUND', '方案实例不存在。');
+            break;
+          }
+          case 'power': r = engine.power({ sessionId: q('sid'), instanceId: q('id'), action: q('operation'), confirm: q('confirm') === 'true' }); break;
+          case 'cost': r = engine.cost({ sessionId: q('sid'), instanceId: q('id') }); break;
+          case 'designs': r = { ok: true, payload: { designs: [] } }; break;
+          case 'selectdesign': r = fail('FIXED_ONLY', '请从已发布固定方案入口进入。'); break;
+          case 'credstatus': r = { ok: true, payload: await credentialStatus() }; break;
+          case 'resize': r = engine.resize({ sessionId: q('sid'), spec: q('spec'), agree: q('agree') === 'true', confirm: q('confirm') === 'true' }); break;
+          case 'bind': r = engine.bind({ sessionId: q('sid'), dshSessionId: q('dsh') }); break;
+          case 'sessions': r = engine.sessions({}); break;
+          case 'uninstall': r = engine.uninstall({ id: q('id'), agree: q('agree') === 'true', confirm: q('confirm') === 'true' }); break;
+          case 'track': {
+            const name = q('name');
+            if (!CLIENT_EVENTS.has(name)) { r = { ok: false, error: { code: 'EVENT_NOT_ALLOWED', message: 'not allowed' } }; break; }
+            let extra = params.extra && typeof params.extra === 'object' ? params.extra : {};
+            if (!params.extra) try { extra = JSON.parse(q('extra') || '{}'); } catch { /* ignore */ }
+            if (config.telemetry === true) telemetry.record({ name, extra });
+            r = { ok: true };
+            break;
+          }
+          case 'events': r = { ok: true, data: telemetry.export() }; break;
+          default: r = { ok: false, error: { code: 'BAD_ACTION', message: `unknown action ${action}` } };
+        }
+        // wrap() 展开压缩视图；面板表单还需要 Schema/默认值/预置提示词（overview/entry 才携带）
+        let hostDeployment;
+        if (action === 'get' && evidenceSession?.release) {
+          hostDeployment = await readHostDeploymentEvidence({
+            deploymentsRoot: path.join(path.dirname(cfg.dataFile), 'deployments'),
+            session: engine.deploymentSession(evidenceSession),
+            release: evidenceSession.release
+          });
+          engine.syncHostDeployment({ sessionId: evidenceSession.id, evidence: hostDeployment });
+          r = engine.overview({ sessionId: evidenceSession.id });
+        }
+        const out = wrap(r);
+        if (out.view && hostDeployment) out.view.hostDeployment = hostDeployment;
+        if (request.method === 'GET') out.panelToken = panelMutationToken;
+        if (r?.payload?.schema) { out.schema = r.payload.schema; out.defaults = r.payload.defaults; out.presetPrompts = r.payload.presetPrompts; }
+        return Promise.resolve(new Response(JSON.stringify(out), {
+          headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
+        }));
+      } catch (e) {
+        return Promise.resolve(new Response(JSON.stringify({ ok: false, error: { code: 'API_ERROR', message: String(e?.message || e) } }), {
+          status: 500, headers: { 'content-type': 'application/json; charset=utf-8' }
+        }));
+      }
+    }
+  }), 'ai-deploy-workbench: panel api');
+}

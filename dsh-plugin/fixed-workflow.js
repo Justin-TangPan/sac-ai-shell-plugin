@@ -1,0 +1,21 @@
+/** Turn a panel intent into an explicit task for its already-bound native AI session. */
+export function fixedWorkflow(session, operation, dshSessionId) {
+  if (!session?.release || session.dshSessionId !== dshSessionId) {
+    return { ok: false, error: { code: 'WORKBENCH_UNBOUND', message: '请在当前方案绑定的 AI 对话中操作。' } };
+  }
+  const tasks = {
+    quote: '请为当前配置执行真实询价：先读取 solution_workbench overview 和 workspace；没有原生工作区时用 aishell__create_deployment 创建，再用 solution_workbench prepare 写入固定资产。依次执行 terraform_install、terraform_init、validate_design、terraform_plan、price_resources。逐资源展示动作、配置、费用、计价周期及所有未计价项；不能把小计说成总价。不执行 apply。',
+    validate: '请核验当前方案配置：读取 overview 和 workspace，准备固定资产并完成只读设计校验与 plan；调用 solution_workbench precheck，再调用 validate。企业项目需要声明时先询问用户，不能自动确认。列出未知项、失败项和修复建议，不执行云资源变更。',
+    deploy: '请部署当前固定方案。先核对当前版本、配置和已有 Host 证据；补齐真实 init、设计校验、plan、报价和 solution_workbench precheck/validate。向用户展示此次逐资源变更、安全组规则、完整费用与未计价项并取得此次明确确认；点击部署按钮不能替代对尚未展示的计划和费用的同意。任何校验未知、失败、漏价或版本仅预览均停止。需要读写权限时请用户在界面切换。仅在全部门禁通过后使用原生 aishell__terraform_apply 执行已保存计划；成功后读取 terraform_state 和 Outputs，核验应用健康，准确报告结果，不编造成功。',
+    ops: '请检查当前固定方案真实运行状态：定位当前方案已部署的 Host 工作区，用原生 terraform_state 与只读云资源查询核对资源、Outputs 和实际状态；有可验证应用地址时检查健康。没有实例、没有数据或没有监控通道时明确说明，不显示模拟指标，不执行资源变更。',
+    uninstall: '请准备卸载当前方案：仅针对当前已部署工作区，读取 terraform_state，生成 destroy=true 的销毁计划，向用户逐项展示删除资源与数据影响并取得明确确认后才调用原生 terraform_destroy。没有可核验的实例或权限时停止。不要改写固定模板，不使用 OpenAPI 删除资源。'
+  };
+  if (!Object.hasOwn(tasks, operation)) return { ok: false, error: { code: 'BAD_OPERATION', message: '不支持的方案操作。' } };
+  if (session.release.previewOnly && ['deploy', 'uninstall'].includes(operation)) {
+    return { ok: false, error: { code: 'PREVIEW_ONLY', message: '当前版本仅供规划预览，不能部署或卸载云资源。' } };
+  }
+  return { ok: true, payload: { workflow: {
+    operation, dshSessionId, sessionId: session.id, configVersion: session.configVersion,
+    prompt: `方案工作台操作：${operation}。方案 ${session.release.id}@${session.release.version}，业务会话 ${session.id}，配置版本 ${session.configVersion}。\n${tasks[operation]}`
+  }, summary: '已生成当前方案的 AI 操作任务；请在绑定对话中执行，结果以原生工具回执为准。' } };
+}

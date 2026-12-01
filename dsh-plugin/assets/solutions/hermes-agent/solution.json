@@ -1,0 +1,36 @@
+{
+  "id": "sol-hermes",
+  "name": "Hermes Agent",
+  "templateId": "rfs-hermes-single",
+  "templateName": "Hermes Agent 单机模板",
+  "assetVersion": "demo-1",
+  "topology": "用户 → EIP → Flexus 云服务器（Hermes Agent）→ 模型服务（应用侧）",
+  "summary": "第二接入方案：验证公共工作台能力与方案资产可插拔（PRD §4 多方案验证）",
+  "description": "Hermes Agent 单机部署：一台 Flexus 云服务器 + 弹性公网 IP + 系统盘。与 DeepSeek Harness 共用同一工作台插件，仅方案资产不同。",
+  "usage": "部署完成后进入应用自身界面完成初始化；模型服务在应用侧配置，工作台不收集模型密钥。",
+  "schema": {
+    "region": { "label": "区域", "options": ["华北-北京四", "华东-上海一", "华南-广州"], "default": "华北-北京四" },
+    "billing": { "label": "计费模式", "options": ["包年包月", "按需计费"], "default": "包年包月" },
+    "spec": { "label": "云服务器", "options": ["2核4GB", "4核8GB", "8核16GB"], "default": "2核4GB" },
+    "disk": { "label": "系统盘", "options": ["40", "80", "100"], "default": "40" },
+    "band": { "label": "公网带宽", "options": ["1", "3", "5", "10"], "default": "3" },
+    "term": { "label": "购买时长", "options": ["1", "3", "6", "12"], "default": "1" }
+  },
+  "defaults": { "region": "华北-北京四", "billing": "包年包月", "spec": "2核4GB", "disk": "40", "band": "3", "term": "1" },
+  "priceRules": {
+    "compute": { "2核4GB": 48, "4核8GB": 95, "8核16GB": 190 },
+    "diskPerGb": 0.3,
+    "eipPerMbps": 8,
+    "regionFactor": { "华北-北京四": 1, "华东-上海一": 1, "华南-广州": 1 }
+  },
+  "presetPrompts": [
+    { "id": "understand-solution", "label": "了解方案与架构", "stages": ["plan"], "prompt": "请结合当前 Hermes Agent 方案说明用途、固定资源架构、默认配置和交付边界；只读取方案数据，不创建部署工作区。" },
+    { "id": "deployment-prerequisites", "label": "查看部署前提", "stages": ["plan", "select"], "prompt": "请核对当前账号部署此方案前需要满足的区域、SSH 密钥对、权限、网络、配额和企业项目条件；未知项明确列出，不执行部署。" },
+    { "id": "real-quote", "label": "获取真实报价", "stages": ["plan", "select"], "prompt": "请按当前配置获取 Host 原生 Terraform plan、真实资源询价及部署预检，展示计费口径、未计价项和告警；不要使用模拟价格，也不要部署。" },
+    { "id": "adjust-config", "label": "调整部署配置", "stages": ["plan", "select"], "prompt": "请列出模板允许调整的参数及约束，等我指定目标值后再修改并重新询价、预检；不要改模板或资源拓扑。" },
+    { "id": "deployment-review", "label": "检查部署清单", "stages": ["select", "deliver"], "prompt": "请读取当前真实 plan、报价、预检和权限结果，列出将创建或变更的资源、费用及数据影响；只做审查，不执行 apply。" },
+    { "id": "app-setup", "label": "查看应用初始化", "stages": ["deliver", "use"], "prompt": "请根据已交付 outputs 说明如何经受控 Cloud Shell SSH 隧道访问 Hermes 控制台，并在应用侧完成 hermes setup 和健康检查；不要索取密钥。" },
+    { "id": "instance-status", "label": "查询实例运维状态", "stages": ["use", "ops"], "prompt": "请读取当前 Hermes 实例的真实 Terraform state、云资源及可用监控，报告状态、数据来源和查询时间；无法核验时明确说明。" },
+    { "id": "uninstall-review", "label": "了解卸载影响", "stages": ["ops"], "prompt": "请读取当前方案实例的卸载 plan，列出将删除资源及 Hermes 应用数据影响，并说明备份事项；只做审查，等待我明确确认后才可销毁。" }
+  ]
+}

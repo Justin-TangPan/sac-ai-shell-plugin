@@ -1,0 +1,88 @@
+import { spawn } from 'node:child_process';
+import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const pluginDir = fileURLToPath(new URL('.', import.meta.url));
+const stateDir = path.resolve(pluginDir, '../.sac-web');
+const profileDir = path.join(stateDir, 'profiles', 'web');
+const entryWorkspacePath = path.join(stateDir, 'workspaces', 'solutions');
+const packageName = '@local/ai-deploy-workbench';
+
+function run(executable, args, env, stdio = 'inherit') {
+  return new Promise((resolve, reject) => {
+    const child = spawn(executable, args, { env, stdio, windowsHide: true });
+    child.once('error', reject);
+    child.once('exit', (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(`AI Shell exited with ${signal ?? code}.`));
+    });
+  });
+}
+
+async function linkPlugin() {
+  const manifestFile = path.join(profileDir, 'package.json');
+  const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+  const link = path.join(profileDir, 'node_modules', packageName);
+  await mkdir(path.dirname(link), { recursive: true });
+  try { await symlink(pluginDir, link, 'junction'); }
+  catch (error) {
+    if (error.code !== 'EEXIST' || await realpath(link) !== await realpath(pluginDir)) throw error;
+  }
+  const dependency = 'link:' + pluginDir.replaceAll('\\', '/').replace(/\/$/, '');
+  const bundles = manifest.dsh.profile.bundles;
+  if (manifest.dependencies[packageName] === dependency && bundles.includes(packageName)) return;
+  manifest.dependencies[packageName] = dependency;
+  if (!bundles.includes(packageName)) bundles.push(packageName);
+  await writeFile(manifestFile, JSON.stringify(manifest, null, 2) + '\n');
+}
+
+async function main() {
+  if (process.platform !== 'win32') throw new Error('本地启动器需要 Windows AI Shell 桌面安装。');
+  const { values } = parseArgs({ options: {
+    port: { type: 'string', default: '0' },
+    'no-open': { type: 'boolean', default: false },
+    'enable-cloud': { type: 'boolean', default: false }
+  } });
+  if (!/^\d{1,5}$/.test(values.port) || Number(values.port) > 65535) throw new Error('端口须在 0–65535 之间。');
+
+  const installDir = process.env.SAC_AI_SHELL_INSTALL || path.join(process.env.LOCALAPPDATA, 'Programs', 'AI Shell');
+  const executable = path.join(installDir, 'AI Shell.exe');
+  const resources = path.join(installDir, 'resources');
+  const cli = path.join(resources, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js');
+  const preinstall = path.join(resources, 'aishell-payload', 'aishell-preinstall.mjs');
+  const env = {
+    ...process.env,
+    DSH_HOME: stateDir,
+    SAC_DSH_PROFILE_DIR: profileDir,
+    AISHELL_POSTURE_DECLARE: 'read_only',
+    DSH_PERMISSION_MODE: 'read-only',
+    ELECTRON_RUN_AS_NODE: '1'
+  };
+
+  await run(executable, ['--expose-internals', cli, '--profile', 'web', '--dump-default-config'], env, ['ignore', 'ignore', 'inherit']);
+  await run(executable, ['--expose-internals', preinstall, profileDir], env);
+  await linkPlugin();
+  await mkdir(entryWorkspacePath, { recursive: true });
+
+  const overlay = path.join(stateDir, 'workbench.patch.yml');
+  await writeFile(overlay, JSON.stringify([{
+    id: 'ai-deploy-workbench', name: packageName,
+    config: {
+      catalogDir: path.join(stateDir, 'catalog'),
+      dataFile: path.join(stateDir, 'state.json'),
+      eventsFile: path.join(stateDir, 'events.json'),
+      entryWorkspacePath,
+      credentialsDisabled: !values['enable-cloud']
+    }
+  }], null, 2) + '\n');
+  const args = ['--expose-internals', cli, '--profile', 'web', '--patch', overlay, '--host', '127.0.0.1', '--port', values.port];
+  if (values['no-open']) args.push('--no-open');
+  await run(executable, args, env);
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

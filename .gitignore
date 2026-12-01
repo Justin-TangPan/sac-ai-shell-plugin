@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.log
+.env
+data/*.db
+playwright-report/
+test-results/
+.sac-web/
+
+/.security/
+/.codeartsdoer/
+
+# Terraform 本地工作目录（含本地路径/符号链接）
+**/.terraform/
