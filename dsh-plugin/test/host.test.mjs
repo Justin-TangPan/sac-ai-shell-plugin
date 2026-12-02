@@ -4,7 +4,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createCatalog } from '../catalog.js';
+import { createCatalog } from './catalog-test-harness.mjs';
+import { testAttestation } from './catalog-test-harness.mjs';
 import { apply } from '../index.js';
 
 test('native tool transcript exposes the simulated instance with its provenance', async (t) => {
@@ -85,7 +86,10 @@ test('published entry resolves without creating a draft, pins versions and resto
     templateUrl: 'https://unit-test.obs.cn-north-4.myhuaweicloud.com/main.tf.json',
     checksum: createHash('sha256').update(template).digest('hex')
   };
-  await catalog.save(draft);
+  const saved = await catalog.save(draft);
+  await catalog.submitReview(draft.id, 'publisher');
+  await catalog.review(draft.id, 'approve', 'publisher');
+  await catalog.recordTest(draft.id, { revision: saved.revision, attestation: testAttestation(saved.revision, draft.checksum) }, 'publisher');
   await catalog.publish(draft.id, 'publisher');
 
   const routes = new Map();
@@ -124,7 +128,10 @@ test('published entry resolves without creating a draft, pins versions and resto
   const missingHistory = await post({ dsh: 'unbound-chat', resume: true });
   assert.equal(missingHistory.error.code, 'DSH_SESSION_UNBOUND');
 
-  await catalog.save({ ...draft, version: '2.0.0', name: 'Next VPC' });
+  const next = await catalog.save({ ...draft, version: '2.0.0', name: 'Next VPC' });
+  await catalog.submitReview(draft.id, 'publisher');
+  await catalog.review(draft.id, 'approve', 'publisher');
+  await catalog.recordTest(draft.id, { revision: next.revision, attestation: testAttestation(next.revision, draft.checksum) }, 'publisher');
   await catalog.publish(draft.id, 'publisher');
   assert.equal((await get({ action: 'resolveentry', solution_id: draft.id })).version, '2.0.0');
   bytes = 'tampered';

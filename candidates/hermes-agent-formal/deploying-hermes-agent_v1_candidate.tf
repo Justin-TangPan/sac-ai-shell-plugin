@@ -2,7 +2,7 @@
 # Hermes Agent 候选模板 v1（正式资产草案，未发布）
 #
 # 基线：hermes-agent-preview@1.0.0（SHA-256 992d1f05…6875）的修复候选。
-# 实现选择见《架构与交付合同.md》：必填 SSH 密钥对、企业项目、单文件内联
+# 实现选择见《架构与交付合同.md》：敏感实例登录密码、企业项目、单文件内联
 # bootstrap、固定镜像 digest、受控 SSH 隧道、初始化和运维指引。
 # 保留原资源拓扑、CIDR、命名与计费默认值；真实计划/询价/预检后才能部署。
 # ============================================================================
@@ -53,15 +53,16 @@ variable "ecs_flavor" {
   }
 }
 
-# 登录使用账号内已存在的 SSH 密钥对。空值通过 Terraform 校验和部署前预检双重拒绝。
-variable "keypair_name" {
-  default     = ""
-  description = "账号内已存在的 SSH 密钥对名称，部署前必填；私钥由用户保存，不传入工作台。"
+# 登录使用实例登录密码。密码只经敏感变量注入 Terraform state，不进入 user_data、outputs、日志或 Prompt；
+# 空值、控制字符及长度越界由 Terraform 与工作台双重拒绝，工作台以密码输入框接收且不回显。
+variable "admin_password" {
+  description = "云服务器实例登录密码，8-26 位可打印字符，不含控制字符；部署前必填，不回显、不记录。"
   type        = string
+  sensitive   = true
   nullable    = false
   validation {
-    condition     = length(regexall("^[A-Za-z0-9_-]{1,64}$", var.keypair_name)) == 1
-    error_message = "请输入已存在的 SSH 密钥对名称（1-64位字母、数字、下划线或连字符）。"
+    condition     = length(var.admin_password) >= 8 && length(var.admin_password) <= 26 && length(regexall("[^[:print:]]", var.admin_password)) == 0
+    error_message = "实例登录密码须为 8-26 位可打印字符，且不能包含控制字符。"
   }
 }
 
@@ -224,8 +225,8 @@ resource "huaweicloud_compute_instance" "compute_instance" {
   system_disk_type            = "SAS"
   system_disk_size            = var.system_disk_size
   delete_disks_on_termination = true
-  # 私钥由用户保管；部署前核对账号内密钥对存在。
-  key_pair = var.keypair_name
+  # 密码经敏感变量注入；不在 user_data、outputs、日志或 Prompt 中记录，工作台不回显。
+  admin_pass = var.admin_password
   network {
     uuid = huaweicloud_vpc_subnet.subnet.id
   }
@@ -323,8 +324,8 @@ output "subnet_id" {
 }
 
 output "access_instructions" {
-  description = "通过已允许的 Cloud Shell 来源建立 SSH 隧道，应用默认不开放公网端口。"
-  value       = "在持有密钥的受控 Cloud Shell 中转发 SSH：ssh -i <private-key> -N -L 9119:127.0.0.1:9119 root@${huaweicloud_vpc_eip.vpc_eip.address}。在隧道客户端打开 http://127.0.0.1:9119；普通客户端来源需先走受控跳板，不可扩大 SSH 至全网。"
+  description = "通过已允许的 Cloud Shell 来源使用实例登录密码建立 SSH 隧道，应用默认不开放公网端口。"
+  value       = "在受控 Cloud Shell 中转发 SSH：ssh -N -L 9119:127.0.0.1:9119 root@${huaweicloud_vpc_eip.vpc_eip.address}，并按提示输入部署时设置的实例登录密码（密码不在此展示）。在隧道客户端打开 http://127.0.0.1:9119；普通客户端来源需先走受控跳板，不可扩大 SSH 至全网。"
 }
 
 output "initialization_instructions" {
@@ -334,5 +335,5 @@ output "initialization_instructions" {
 
 output "operations_instructions" {
   description = "单实例运维及持久化数据边界。"
-  value       = "日志：docker logs --tail 100 hermes；安装日志：/var/log/hermes-agent-install.log；健康：docker inspect --format '{{.State.Health.Status}}' hermes；应用数据：/root/.hermes。备份前停容器保证一致性，妥善保管含密钥的归档。销毁会删除系统盘及应用数据，必须先备份并展示删除清单。"
+  value       = "日志：docker logs --tail 100 hermes；安装日志：/var/log/hermes-agent-install.log；健康：docker inspect --format '{{.State.Health.Status}}' hermes；应用数据：/root/.hermes。备份前停容器保证一致性，妥善保管含模型与应用数据的归档。销毁会删除系统盘及应用数据，必须先备份并展示删除清单。"
 }

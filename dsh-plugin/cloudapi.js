@@ -89,9 +89,10 @@ const FLEXUS_X_FLAVOR = /^x\d+\.\d+u\.\d+g$/i;
 const isFlexusXFlavor = (id) => FLEXUS_X_FLAVOR.test(String(id || ''));
 
 /** 工厂：所有方法共享凭据解析/超时/错误封装。 */
-export function createCloudApi({ getCredentials, region = 'cn-north-4', projectId = null, fetchImpl = null, now = null, timeoutMs = 10000, nativeRequest = null, nativeProjects = null } = {}) {
+export function createCloudApi({ getCredentials, region = 'cn-north-4', projectId = null, fetchImpl = null, now = null, timeoutMs = 10000, nativeRequest = null, nativeProjects = null, nativeDomainId = null } = {}) {
   const doFetch = fetchImpl || (typeof fetch === 'function' ? fetch : null);
   let cachedProjectId = projectId;
+  let cachedDomainId = null;
 
   const credError = () => ({ ok: false, error: { code: 'CREDENTIALS_UNAVAILABLE', message: '未检测到华为云凭据（getCredentials 未返回 AK/SK）' } });
 
@@ -100,7 +101,7 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
     if (nativeRequest) {
       if (String(method).toUpperCase() !== 'GET') return { ok: false, error: { code: 'NATIVE_READ_ONLY', message: '原生预检桥只允许 GET' } };
       try {
-        const response = await nativeRequest({ method: 'GET', url });
+        const response = await nativeRequest({ method: 'GET', url, headers });
         const status = Number(response?.status);
         const text = typeof response?.body === 'string' ? response.body : JSON.stringify(response?.body ?? '');
         if (!Number.isFinite(status)) return { ok: false, error: { code: 'NATIVE_RESPONSE_INVALID', message: 'AI Shell 原生 API 未返回 HTTP 状态码' } };
@@ -243,14 +244,22 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
     },
 
     /** EPS：企业项目列表（只读）。
-     * 缺陷修正（P3 映射 2026-11-30）：①status 取值应为整数 1/2（原 'ENABLED' 不合约）；
-     * ②EPS 全族要求 domain 作用域 X-Auth-Token，AK/SK 签名实测 401（EPS.0003）。
-     * Token 通道接通前本方法返回 EPS_TOKEN_REQUIRED，调用方必须按 unknown 处理，禁止伪造列表。 */
+     * 事实（华为云官方 ListEnterpriseProject）：X-Auth-Token 为可选；AK/SK 调用需域级上下文
+     * X-Domain-Id。若上层已从 aishell__auth 解析出 domainId，则透传该请求头；否则仍返回
+     * EPS_DOMAIN_CONTEXT_REQUIRED，调用方必须按 unknown 处理，禁止伪造列表。 */
     async epsList() {
-      const r = await call('GET', 'https://eps.myhuaweicloud.com/v1.0/enterprise-projects?status=1');
+      let domainId = cachedDomainId;
+      if (!domainId && nativeDomainId) {
+        try {
+          const value = await nativeDomainId();
+          if (value) { domainId = value; cachedDomainId = value; }
+        } catch { domainId = null; }
+      }
+      const headers = domainId ? { 'X-Domain-Id': domainId } : {};
+      const r = await call('GET', 'https://eps.myhuaweicloud.com/v1.0/enterprise-projects?status=1', { headers });
       if (!r.ok) {
-        if (r.error?.code === 'HTTP_401') {
-          return { ok: false, error: { code: 'EPS_TOKEN_REQUIRED', message: 'EPS 接口要求 domain Token（AK/SK 签名返回 401 EPS.0003）。Token 通道接通前企业项目预检按 unknown 处理。' }, status: 401 };
+        if ((r.error?.code === 'HTTP_401' || r.status === 401) && !domainId) {
+          return { ok: false, status: 401, error: { code: 'EPS_DOMAIN_CONTEXT_REQUIRED', message: '华为云 ListEnterpriseProject 的 AK/SK 调用需要域级上下文 X-Domain-Id；当前未解析到受支持的域级上下文，未注入该请求头。通道接通前企业项目预检按 unknown 处理，不据此判断用户权限不足。' } };
         }
         return r;
       }
@@ -374,7 +383,10 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
       }
     },
 
-    /** ECS 规格可售（两段：ListFlavors 确认存在 + ListFlavorSellPolicies 确认在售）。 */
+    /** ECS 规格可售（ListFlavors 确认存在；ListFlavorSellPolicies 仅适用于竞价计费规格策略）。
+     * 官方 ListFlavorSellPolicies：该接口仅适用于竞价计费规格策略，postPaid/prePaid 参数暂不支持，
+     * 因此 postPaid/prePaid 下无法用该通道判定在售；本方法返回 available=null（unknown）并置
+     * sellModeUnsupported=true，只保留 ListFlavors 得到的 exists/coresPer/ramGBPer 事实，不推断售罄。 */
     async flavorSellable({ region: regionName, projectId: pid, flavorId, sellMode = 'postPaid', availabilityZoneId = null } = {}) {
       const rn = regionName || region;
       const pj = pid || cachedProjectId;
@@ -387,13 +399,12 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
       if (!flavors.length) return { ok: false, error: { code: 'FLAVOR_NOT_FOUND', message: `规格 ${flavorId} 不存在（未按 AZ 细分）` } };
       const coresPer = Number(flavors[0].vcpus);
       const ramMBPer = Number(flavors[0].ram ?? flavors[0].memory);
-      let qs = `flavor_id=${encodeURIComponent(flavorId)}&sell_status=available&sell_mode=${encodeURIComponent(sellMode)}`;
-      if (availabilityZoneId) qs += `&availability_zone_id=${encodeURIComponent(availabilityZoneId)}`;
-      const r2 = await call('GET', `https://ecs.${rn}.myhuaweicloud.com/v1/${pj}/cloudservers/flavor-sell-policies?${qs}`);
-      if (!r2.ok) return { ok: false, error: r2.error, status: r2.status };
-      let policies = [];
-      try { policies = JSON.parse(r2.text).sell_policies || []; } catch { return { ok: false, error: { code: 'PARSE_ERROR', message: '销售策略解析失败' } }; }
-      return { ok: true, exists: true, available: policies.length > 0, policies: policies.length, azScoped: !!availabilityZoneId,
+      const sellModeUnsupported = ['postPaid', 'prePaid'].includes(String(sellMode));
+      return { ok: true, exists: true, available: null, sellModeUnsupported,
+        sellabilityReason: sellModeUnsupported
+          ? `ListFlavorSellPolicies 接口仅适用于竞价计费规格策略，${sellMode} 参数暂不支持；无法通过该通道判定规格在售或售罄。`
+          : '本规格未通过受支持的销售策略通道核验，可售性未知。',
+        policies: null, azScoped: !!availabilityZoneId,
         flexusX: isFlexusXFlavor(flavorId),
         coresPer: Number.isFinite(coresPer) && coresPer > 0 ? coresPer : null,
         ramGBPer: Number.isFinite(ramMBPer) && ramMBPer > 0 ? ramMBPer / 1024 : null };
@@ -473,8 +484,8 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
      *   eip: { count, bandwidthSize, chargeMode },
      *   epsId: null | string
      * }
-     * epsAcknowledged=true：用户显式确认使用默认企业项目（模板无 EPS 变量时的过渡降级，
-     * 证据中记录声明；映射文档 §3.2 EPS_UNKNOWN 过渡规则）。 */
+     * epsAcknowledged=true：用户显式接受未指定 EPS ID 时的账号默认项目（过渡声明，
+     * 不等同于 EPS 范围/权限核验；证据中记录未核验状态，直至 Host Token 通道接通）。 */
     async runPrechecks({ region: regionName, projectId: pid, plan = {}, epsAcknowledged = false } = {}) {
       const rn = regionName || region;
       const items = [];
@@ -590,16 +601,17 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
       if (!iq.ok) items.push(asUnknown('ims_image_quota', 'GET /v1/cloudimages/quota', iq));
       else items.push(tri('ims_image_quota', 'GET /v1/cloudimages/quota', 'pass', {}, { summary: iq.image || {} }));
 
-      // ⑦ 规格可售
+      // ⑦ 规格可售：ListFlavorSellPolicies 仅适用于竞价计费规格策略，postPaid/prePaid 不支持，
+      // 因此该通道下可售性恒为 unknown，不得据此推断 pass 或售罄。
       if (plan.ecs?.flavorId) {
         const fs = flavorResult || await this.flavorSellable({ region: rn, projectId: pj, flavorId: plan.ecs.flavorId, sellMode: plan.ecs.sellMode || 'postPaid' });
-        if (!fs.ok) items.push(asUnknown('flavor_sellable', 'GET /v1/{pid}/cloudservers/flavors(±sell-policies)', fs));
-        else items.push(tri('flavor_sellable', 'GET /v1/{pid}/cloudservers/flavor-sell-policies', fs.available ? 'pass' : 'unknown', fs.available ? {} : {
+        if (!fs.ok) items.push(asUnknown('flavor_sellable', 'GET /v1/{pid}/cloudservers/flavors', fs));
+        else items.push(tri('flavor_sellable', 'GET /v1/{pid}/cloudservers/flavors', 'unknown', {
           reason: fs.flexusX
             ? `规格 ${plan.ecs.flavorId} 为 Flexus X 实例，其可售性不走 ECS flavor-sell-policies 通道；需经 aishell__lookup_specs 或 Flexus 商品目录按可用区与计费模式核验。`
-            : `规格 ${plan.ecs.flavorId} 已在 ECS 规格目录中，但 ECS 销售策略接口未返回 ${plan.ecs.sellMode || 'postPaid'} 策略；该结果不能区分规格产品线不受支持、区域/可用区未覆盖或实际不可售。`,
+            : (fs.sellabilityReason || `规格 ${plan.ecs.flavorId} 已在 ECS 规格目录中，但当前计费模式 ${plan.ecs.sellMode || 'postPaid'} 无法经由受支持的可售通道判定，可售性未知。`),
           advice: fs.flexusX ? '通过 aishell__lookup_specs 或 Flexus 商品目录核验可购性；核实前保持部署阻断' : '通过该规格所属产品线的官方目录或销售接口核实可购性；核实前保持部署阻断'
-        }, { summary: { flavor: plan.ecs.flavorId, exists: fs.exists, available: fs.available, policies: fs.policies, flexusX: !!fs.flexusX, azScoped: false } }));
+        }, { summary: { flavor: plan.ecs.flavorId, exists: fs.exists, available: null, sellModeUnsupported: !!fs.sellModeUnsupported, flexusX: !!fs.flexusX, azScoped: false } }));
       } else {
         items.push(tri('flavor_sellable', 'GET /v1/{pid}/cloudservers/flavor-sell-policies', 'unknown', { reason: '未提供规格（flavorId），无法核对可售性' }));
       }
@@ -687,15 +699,15 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
         }
       }
 
-      // ⑫ EPS 归属（AK/SK 401 → unknown；用户显式确认默认项目可过渡降级为 pass+声明）
+      // ⑫ EPS 归属（缺域级上下文/X-Domain-Id → unknown；用户显式确认默认项目可过渡降级为 pass+声明）
       const eps = await this.epsList();
       if (eps.ok) {
         const want = plan.epsId || null;
         const hit = want ? eps.projects.some((p) => p.id === want) : true;
         items.push(tri('eps_scope', 'GET /v1.0/enterprise-projects', hit ? 'pass' : 'fail', hit ? {} : { reason: `企业项目 ${want} 不存在或已停用` }, { summary: { projects: eps.projects.length, selected: want } }));
-      } else if (eps.error?.code === 'EPS_TOKEN_REQUIRED' && epsAcknowledged && !plan.epsId) {
+      } else if (eps.error?.code === 'EPS_DOMAIN_CONTEXT_REQUIRED' && epsAcknowledged && !plan.epsId) {
         items.push(tri('eps_scope', '(declared) 默认企业项目', 'pass', {}, {
-          summary: { declaration: '用户显式确认：模板无 EPS 变量，资源归属默认企业项目（id=0）。EPS Token 通道接通后须复核。' }
+          summary: { declaration: '用户显式确认接受 Terraform 未指定 enterprise_project_id 时的账号默认项目。该声明不证明实际 EPS ID、权限或资源归属；EPS 域级/Token 通道接通后须复核。' }
         }));
       } else {
         items.push(asUnknown('eps_scope', 'GET /v1.0/enterprise-projects', eps));

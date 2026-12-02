@@ -69,7 +69,7 @@ export async function readHostDeploymentEvidence({ deploymentsRoot, session, rel
     const planCheck = hostStatus.plan_check || null;
     const designCheck = hostStatus.design_check || null;
     const warnings = [];
-    if (designCheck && designCheck.ok !== true) warnings.push('Host 设计校验未记录为通过；需查看校验诊断。');
+    if (designCheck && designCheck.ok !== true) warnings.push('模板设计校验未记录为通过；需查看校验诊断。');
 
     const variablesFile = 'solution.auto.tfvars.json';
     const unexpectedFile = files.some(({ name }) => (name !== templateName && /\.tf(?:\.json)?$/.test(name))
@@ -90,16 +90,16 @@ export async function readHostDeploymentEvidence({ deploymentsRoot, session, rel
     const planHash = normalizeDigest(planCheck?.tf_hash);
     const planCurrent = !!planStat?.isFile() && configurationVerified && planHash === currentHash
       && variablesStat.mtimeMs <= planStat.mtimeMs;
-    if (planCheck && !planCurrent) warnings.push('无法确认已保存的 Host plan 属于当前配置；请重新生成计划与报价。');
+    if (planCheck && !planCurrent) warnings.push('无法确认已保存的部署计划属于当前配置；请重新生成计划与报价。');
     const costMatchesPlan = !!costHash && !!planHash && costHash === planHash;
-    if (cost && !costMatchesPlan) warnings.push('报价文件与 Host plan 的 Terraform 摘要不一致。');
+    if (cost && !costMatchesPlan) warnings.push('报价与部署计划的模板摘要不一致。');
 
     const costItems = Array.isArray(cost?.items) ? cost.items : [];
     const unpriced = Array.isArray(cost?.unpriced) ? cost.unpriced : [];
     const inlineSystemDisk = /\bsystem_disk_(?:type|size)(?:\s*=|"\s*:)/.test(template.toString('utf8'));
     const diskCoverage = inlineSystemDisk ? 'unverified' : 'not-applicable';
     if (inlineSystemDisk) {
-      warnings.push('模板含内嵌系统盘；Host 报价未明确记录该系统盘的费用覆盖，当前金额只能作为已计价小计。');
+      warnings.push('模板含内嵌系统盘；当前报价未包含该系统盘费用，金额按已计价小计显示。');
     }
     if (unpriced.length) warnings.push(`报价文件仍有 ${unpriced.length} 项未计价资源。`);
     const prechecksCurrent = !!prechecksDoc
@@ -112,6 +112,9 @@ export async function readHostDeploymentEvidence({ deploymentsRoot, session, rel
     const currentPrechecks = prechecksCurrent ? prechecksDoc : null;
     const pcUnknown = (currentPrechecks?.items || []).filter((x) => x?.status === 'unknown').map((x) => x?.item);
     const pcFailed = (currentPrechecks?.items || []).filter((x) => x?.status === 'fail').map((x) => x?.item);
+    const epsDeclarationOnly = (currentPrechecks?.items || []).some((x) => x?.item === 'eps_scope' && x?.status === 'pass' && String(x?.api || '').includes('(declared)'));
+    const epsVerified = (currentPrechecks?.items || []).some((x) => x?.item === 'eps_scope' && x?.status === 'pass' && !String(x?.api || '').includes('(declared)'));
+    if (epsDeclarationOnly) warnings.push('EPS 项仅记录为客户接受账号默认项目的声明，未核验项目 ID、权限或资源归属。');
     if (currentPrechecks && pcUnknown.length) warnings.push(`存在 ${pcUnknown.length} 项未知预检（${pcUnknown.join('、')}），未知即禁止部署。`);
     if (currentPrechecks && pcFailed.length) warnings.push(`存在 ${pcFailed.length} 项未通过预检（${pcFailed.join('、')}）。`);
 
@@ -136,7 +139,7 @@ export async function readHostDeploymentEvidence({ deploymentsRoot, session, rel
         return item?.sensitive === false && typeof item.value === 'string' && item.value.length <= 5000
           ? [[key, item.value]] : [];
       }));
-    if (cost && !quoteAfterPlan) warnings.push('报价时间未核实或早于当前 Host plan；请重新询价。');
+    if (cost && !quoteAfterPlan) warnings.push('报价时间未核实或早于当前部署计划；请重新询价。');
     if (cost && (!quoteHasPrices || total === null || !Array.isArray(cost.unpriced))) warnings.push('报价文件缺少有效的金额或费用明细。');
     return {
       available: true,
@@ -183,8 +186,11 @@ export async function readHostDeploymentEvidence({ deploymentsRoot, session, rel
         allKnown: currentPrechecks.all_known !== false,
         allPass: currentPrechecks.all_pass === true,
         unknownItems: pcUnknown,
-        failItems: pcFailed
+        failItems: pcFailed,
+        epsDeclarationOnly,
+        epsVerified
       } : null,
+      prechecksStale: !!prechecksDoc && !prechecksCurrent,
       warnings
     };
   } catch (error) {

@@ -35,7 +35,11 @@ if (values.publish && release && (previous.activeVersion !== draft.version ||
   throw new Error('该版本已有不同发布内容或已下线，请注册新的版本，不能覆盖。');
 }
 let row = await catalog.save(draft);
-if (values.publish && !release) row = await catalog.publish(draft.id, 'local-authorized-registration');
+if (values.publish && !release) {
+  // A-09 隔离客户组件与部署/卸载执行器未接入。保留草稿供联调，
+  // 不允许种子脚本绕过真实测试门禁把它发布到开发或正式 catalog。
+  throw new Error('草稿已保存；隔离客户预览测试执行器未接入，拒绝跳过 A-09 发布门禁。');
+}
 console.log(JSON.stringify({ id: row.id, version: row.draft.version,
   status: row.activeVersion === draft.version ? 'published' : 'draft', published: row.activeVersion === draft.version,
   checksum: row.draft.checksum, catalogDir: values['catalog-dir'],

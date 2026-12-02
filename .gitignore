@@ -6,6 +6,7 @@ data/*.db
 playwright-report/
 test-results/
 .sac-web/
+.sac-web-ux*/
 
 /.security/
 /.codeartsdoer/

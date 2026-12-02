@@ -5,6 +5,7 @@ import path from 'node:path';
 import AdmZip from 'adm-zip';
 import hcl from 'hcl2-parser';
 import { createCatalogAssetFetcher, parseManagedTemplateUrl } from './managed-assets.js';
+import { fieldLabel, fieldHelp } from './parameter-schema.js';
 
 const maxBytes = 8 * 1024 * 1024;
 const solutionId = /^[a-z0-9][a-z0-9-]{1,63}$/;
@@ -13,6 +14,97 @@ const templateName = /\.(?:tf(?:\.json)?|zip)$/i;
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const text = (value, max) => typeof value === 'string' && value.trim().length <= max ? value.trim() : '';
 const own = (obj, key) => Object.hasOwn(obj, key);
+
+function strictText(value, max, field) {
+  if (value == null) return '';
+  if (typeof value !== 'string') throw new Error(field + ' 字段须为文本。');
+  const trimmed = value.trim();
+  if (trimmed.length > max) throw new Error(field + ' 字段长度不能超过 ' + max + ' 字。');
+  return trimmed;
+}
+
+function httpsUrl(value, field) {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'string') throw new Error(field + ' 字段须为文本。');
+  const url = value.trim();
+  if (!url) return '';
+  let parsed;
+  try { parsed = new URL(url); } catch { throw new Error(field + ' 字段须为合法 HTTPS URL。'); }
+  if (parsed.protocol !== 'https:') throw new Error(field + ' 字段须为合法 HTTPS URL。');
+  return url;
+}
+
+function visibilityOf(value) {
+  if (value == null) return 'internal_test';
+  if (!['internal_test', 'public'].includes(value)) throw new Error('visibility 字段须为 internal_test 或 public。');
+  return value;
+}
+
+function bomOf(value) {
+  const bom = value ?? [];
+  if (!Array.isArray(bom)) throw new Error('bom 字段须为数组。');
+  if (bom.length > 200) throw new Error('bom 字段最多 200 条。');
+  return bom.map((item, index) => {
+    const field = 'bom[' + index + ']';
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(field + ' 字段须为对象。');
+    const name = strictText(item.name, 128, field + '.name');
+    const type = strictText(item.type, 64, field + '.type');
+    if (!name) throw new Error(field + '.name 字段为必填。');
+    if (!type) throw new Error(field + '.type 字段为必填。');
+    if (typeof item.count !== 'number' || !Number.isFinite(item.count) || item.count < 0) {
+      throw new Error(field + '.count 字段须为非负数。');
+    }
+    return { name, type, count: item.count, note: strictText(item.note, 250, field + '.note') };
+  });
+}
+
+function plainObject(value, field) {
+  if (value == null) return {};
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error(field + ' 字段须为 JSON 对象。');
+  return value;
+}
+
+function booleanOf(value, field) {
+  if (value == null) return false;
+  if (typeof value !== 'boolean') throw new Error(field + ' 字段须为布尔值。');
+  return value;
+}
+
+function deliveryOf(value) {
+  if (value == null) value = {};
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('delivery 字段须为对象。');
+  const nodeMapping = value.nodeMapping ?? [];
+  if (!Array.isArray(nodeMapping)) throw new Error('delivery.nodeMapping 字段须为数组。');
+  if (nodeMapping.length > 100) throw new Error('delivery.nodeMapping 字段最多 100 条。');
+  const nodes = nodeMapping.map((item, index) => {
+    const field = 'delivery.nodeMapping[' + index + ']';
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(field + ' 字段须为对象。');
+    const node = strictText(item.node, 64, field + '.node');
+    if (!node) throw new Error(field + '.node 字段为必填。');
+    return { node, resource: strictText(item.resource, 64, field + '.resource') };
+  });
+  const healthCheck = value.healthCheck ?? {};
+  if (typeof healthCheck !== 'object' || Array.isArray(healthCheck)) throw new Error('delivery.healthCheck 字段须为对象。');
+  const capability = value.capability ?? {};
+  if (typeof capability !== 'object' || Array.isArray(capability)) throw new Error('delivery.capability 字段须为对象。');
+  return {
+    nodeMapping: nodes,
+    stateMapping: plainObject(value.stateMapping, 'delivery.stateMapping'),
+    healthCheck: {
+      enabled: booleanOf(healthCheck.enabled, 'delivery.healthCheck.enabled'),
+      type: strictText(healthCheck.type, 32, 'delivery.healthCheck.type'),
+      urlTemplate: strictText(healthCheck.urlTemplate, 256, 'delivery.healthCheck.urlTemplate')
+    },
+    exceptionPolicy: plainObject(value.exceptionPolicy, 'delivery.exceptionPolicy'),
+    capability: {
+      monitor: booleanOf(capability.monitor, 'delivery.capability.monitor'),
+      logs: booleanOf(capability.logs, 'delivery.capability.logs'),
+      resize: booleanOf(capability.resize, 'delivery.capability.resize'),
+      uninstall: booleanOf(capability.uninstall, 'delivery.capability.uninstall')
+    },
+    supportTicket: strictText(value.supportTicket, 256, 'delivery.supportTicket')
+  };
+}
 
 function normalize(draft) {
   const id = text(draft.id, 64);
@@ -37,6 +129,14 @@ function normalize(draft) {
     promptIds.add(id);
     return { id, label, prompt, stages: [...new Set(stages)] };
   });
+  const owner = strictText(draft.owner, 128, 'owner');
+  const detailUrl = httpsUrl(draft.detailUrl, 'detailUrl');
+  const docs = strictText(draft.docs, 2500, 'docs');
+  const visibility = visibilityOf(draft.visibility);
+  const changelog = strictText(draft.changelog, 2500, 'changelog');
+  const entryParams = strictText(draft.entryParams, 256, 'entryParams');
+  const bom = bomOf(draft.bom);
+  const delivery = deliveryOf(draft.delivery);
   const asset = {
     id, version, name: text(draft.name, 160), app: text(draft.app, 160),
     description: text(draft.description, 2500), category: text(draft.category, 160),
@@ -45,7 +145,8 @@ function normalize(draft) {
     presetPrompts: prompts,
     output: text(draft.output, 128), templateUrl: text(draft.templateUrl, 2048),
     checksum: text(draft.checksum, 64).toLowerCase(),
-    parameterOptions: Object.fromEntries(Object.entries(draft.parameterOptions || {}))
+    parameterOptions: Object.fromEntries(Object.entries(draft.parameterOptions || {})),
+    owner, detailUrl, docs, visibility, changelog, entryParams, bom, delivery
   };
   if (!asset.name) throw new Error('请填写方案名称。');
   return asset;
@@ -163,8 +264,21 @@ function parseTemplateFiles(files, asset) {
         throw new Error('文本参数须为非敏感字符串，限制长度及字母、数字、下划线和连字符：' + key);
       }
       if (expansion.some((expression) => expression.includes('var.' + key))) throw new Error('影响资源数量或集合的变量不可向客户开放：' + key);
-      schema[key] = { label: text(v.description, 200) || key, type: 'text', required: options.required,
+      schema[key] = { label: fieldLabel(key, v.description), help: fieldHelp(key, v.description), type: 'text', required: options.required,
         maxLength: options.maxLength, pattern: '^[A-Za-z0-9_-]+$', default: v.default };
+      continue;
+    }
+    if (options?.type === 'secret' && !Array.isArray(options)) {
+      if (!v || key === asset.epsVar || v.sensitive !== true || (v.default != null && v.default !== '') ||
+          !/^[a-zA-Z0-9_-]+$/.test(key) || ['__proto__', 'constructor'].includes(key) ||
+          Object.keys(options).some((name) => !['type', 'required', 'minLength', 'maxLength'].includes(name)) ||
+          options.required !== true || !Number.isInteger(options.minLength) || options.minLength < 1 ||
+          !Number.isInteger(options.maxLength) || options.maxLength < options.minLength || options.maxLength > 150) {
+        throw new Error('敏感密码参数须为 sensitive 且无默认值，并声明 required/minLength/maxLength：' + key);
+      }
+      if (expansion.some((expression) => expression.includes('var.' + key))) throw new Error('影响资源数量或集合的变量不可向客户开放：' + key);
+      schema[key] = { label: fieldLabel(key, v.description), help: fieldHelp(key, v.description), type: 'secret', required: options.required,
+        minLength: options.minLength, maxLength: options.maxLength, default: '' };
       continue;
     }
     if (!v || key === asset.epsVar || v.sensitive || !/^[a-zA-Z0-9_-]+$/.test(key) || key === '__proto__' || key === 'constructor' ||
@@ -177,7 +291,7 @@ function parseTemplateFiles(files, asset) {
     if (expansion.some((expression) => expression.includes('var.' + key))) {
       throw new Error('影响资源数量或集合的变量不可向客户开放：' + key);
     }
-    schema[key] = { label: text(v.description, 200) || key, options: [...new Set(options.map(String))], default: String(v.default) };
+    schema[key] = { label: fieldLabel(key, v.description), help: fieldHelp(key, v.description), options: [...new Set(options.map(String))], default: String(v.default) };
   }
   const addresses = [...resources.keys()].sort();
   const nodes = addresses.map((address) => {
@@ -187,7 +301,26 @@ function parseTemplateFiles(files, asset) {
   });
   return {
     schema, defaults: Object.fromEntries(Object.entries(schema).map(([key, field]) => [key, field.default])),
-    plan: { resources: nodes, requiredVariables: [...variables].filter(([key, v]) => key !== asset.epsVar && !own(v, 'default')).map(([key]) => key), outputs: [...outputs.keys()] },
+    plan: {
+      resources: nodes,
+      requiredVariables: [...variables].filter(([key, v]) => key !== asset.epsVar && !own(v, 'default')).map(([key]) => key),
+      outputs: [...outputs.keys()],
+      enterpriseProject: asset.epsVar && asset.epsVar !== 'none' && variables.has(asset.epsVar)
+        ? (() => {
+            const variable = variables.get(asset.epsVar);
+            const sensitive = variable.sensitive === true;
+            const hasDefault = own(variable, 'default');
+            return {
+              variable: asset.epsVar,
+              declared: true,
+              sensitive,
+              hasDefault,
+              ...(!sensitive && hasDefault ? { defaultValue: variable.default } : {}),
+              ...(!sensitive && typeof variable.description === 'string' ? { description: variable.description } : {})
+            };
+          })()
+        : null
+    },
     templateFileDigests: Object.fromEntries(files.map(([name, contents]) => [name, hash(contents)]))
   };
 }
@@ -215,13 +348,22 @@ export async function readVerifiedTemplateFiles(asset, fetcher = fetch) {
   return files.map(([name, contents]) => ({ name, contents }));
 }
 
-export function createCatalog({ dir, fetcher = fetch }) {
+export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = null }) {
   fetcher = createCatalogAssetFetcher({ dir, fetcher });
   const file = path.join(dir, 'catalog.json');
   let tail = Promise.resolve();
   const read = async () => {
-    try { return JSON.parse(await readFile(file, 'utf8')); }
-    catch (error) { if (error.code !== 'ENOENT') throw error; return {}; }
+    try {
+      const catalog = JSON.parse(await readFile(file, 'utf8'));
+      for (const row of Object.values(catalog)) {
+        if (row && typeof row === 'object') {
+          row.revision ??= 0;
+          row.draftStatus ??= 'draft';
+          row.testRecords ??= [];
+        }
+      }
+      return catalog;
+    } catch (error) { if (error.code !== 'ENOENT') throw error; return {}; }
   };
   const mutate = (op) => {
     const result = tail.then(async () => {
@@ -240,28 +382,93 @@ export function createCatalog({ dir, fetcher = fetch }) {
     if (!asset.app || !asset.description || !asset.prompt || !asset.epsVar || !asset.output) {
       throw new Error('请填写应用名称、方案说明、预置 Prompt、企业项目参数和交付 Output。');
     }
-    return { asset, ...await verifyTemplate(asset, fetcher) };
+    const parsed = await verifyTemplate(asset, fetcher);
+    const addresses = new Set(parsed.plan.resources.map((resource) => resource.address));
+    for (const mapping of asset.delivery.nodeMapping) {
+      if (mapping.resource && !addresses.has(mapping.resource)) {
+        throw new Error('交付节点映射引用未知资源：' + mapping.resource);
+      }
+    }
+    return { asset, ...parsed };
   };
-  const appendAudit = (row, action, operator, version, checksum) => {
-    row.audit.push({ action, operator, version, checksum, at: new Date().toISOString() });
+  const appendAudit = (row, action, operator, version, checksum, extra = {}) => {
+    row.audit.push({ action, operator, version, checksum, at: new Date().toISOString(), ...extra });
   };
   return {
     list: async () => Object.values(await read()),
     validate,
-    save: (input) => mutate((catalog) => {
+    save: (input, expectedRevision) => mutate((catalog) => {
       const draft = normalize(input);
       const now = new Date().toISOString();
-      const row = own(catalog, draft.id) ? catalog[draft.id] : { id: draft.id, releases: {}, audit: [], activeVersion: null };
-      catalog[draft.id] = { ...row, draft, updatedAt: now };
+      const row = own(catalog, draft.id) ? catalog[draft.id] : { id: draft.id, releases: {}, audit: [], activeVersion: null, revision: 0, draftStatus: 'draft', testRecords: [] };
+      if (expectedRevision != null && expectedRevision !== row.revision) {
+        throw new Error('并发冲突：草稿已被他人更新，请刷新后重试');
+      }
+      catalog[draft.id] = { ...row, draft, updatedAt: now, revision: row.revision + 1, draftStatus: 'draft' };
       return catalog[draft.id];
     }),
-    publish: (id, operator) => mutate(async (catalog) => {
+    submitReview: (id, operator) => mutate(async (catalog) => {
+      const row = own(catalog, id) && catalog[id];
+      if (!row?.draft) throw new Error('请先保存草稿。');
+      await validate(row.draft);
+      row.draftStatus = 'pending';
+      row.updatedAt = new Date().toISOString();
+      appendAudit(row, 'submit_review', operator, row.draft.version, row.draft.checksum);
+      return row;
+    }),
+    review: (id, decision, operator) => mutate((catalog) => {
+      const row = own(catalog, id) && catalog[id];
+      if (!row?.draft) throw new Error('请先保存草稿。');
+      if (row.draftStatus !== 'pending') throw new Error('草稿当前不在待审核状态。');
+      if (decision === 'approve') {
+        row.draftStatus = 'approved';
+        appendAudit(row, 'review_approve', operator, row.draft.version, row.draft.checksum);
+      } else if (decision === 'reject') {
+        row.draftStatus = 'draft';
+        appendAudit(row, 'review_reject', operator, row.draft.version, row.draft.checksum);
+      } else {
+        throw new Error('审核决定须为 approve 或 reject。');
+      }
+      row.updatedAt = new Date().toISOString();
+      return row;
+    }),
+    previewDraft: async (id) => {
+      const catalog = await read();
+      const row = own(catalog, id) && catalog[id];
+      if (!row?.draft) throw new Error('请先保存草稿。');
+      return { id: row.id, revision: row.revision ?? 0, checksum: row.draft.checksum, draft: row.draft };
+    },
+    recordTest: (id, { revision, attestation }, operator) => mutate(async (catalog) => {
+      const row = own(catalog, id) && catalog[id];
+      if (!row?.draft) throw new Error('请先保存草稿。');
+      if (!Number.isInteger(revision) || revision !== row.revision) throw new Error('测试执行与当前草稿 revision 不一致。');
+      if (typeof verifyTestAttestation !== 'function') throw new Error('隔离测试执行器未接入，拒绝登记测试结果。');
+      const verified = await verifyTestAttestation({ id, revision, checksum: row.draft.checksum, draft: structuredClone(row.draft), attestation });
+      if (!verified || !['pass', 'fail'].includes(verified.result) ||
+          typeof verified.runId !== 'string' || !verified.runId ||
+          typeof verified.evidenceChecksum !== 'string' || !/^[a-f0-9]{64}$/.test(verified.evidenceChecksum) ||
+          verified.revision !== revision || verified.checksum !== row.draft.checksum) {
+        throw new Error('隔离测试执行器未提供与当前草稿摘要绑定的可验证结果。');
+      }
+      const result = verified.result;
+      row.testRecords.push({ revision, checksum: row.draft.checksum, result, verified: true,
+        runId: verified.runId, evidenceChecksum: verified.evidenceChecksum,
+        environment: String(verified.environment || '').slice(0, 80), at: new Date().toISOString(), operator });
+      row.updatedAt = new Date().toISOString();
+      appendAudit(row, 'record_test', operator, row.draft.version, row.draft.checksum, { result });
+      return row;
+    }),
+    publish: (id, operator, options = {}) => mutate(async (catalog) => {
       const row = own(catalog, id) && catalog[id];
       if (!row?.draft) throw new Error('请先保存草稿。');
       if (own(row.releases, row.draft.version)) throw new Error('该发布版本已存在，请填写新版本。');
+      if (row.draftStatus !== 'approved') throw new Error('草稿未通过审核，请先提交审核并审批通过。');
+      const tested = row.testRecords.some((record) => record.verified === true && record.result === 'pass' && record.revision === row.revision && record.checksum === row.draft.checksum);
+      if (!tested) throw new Error('隔离客户预览测试未通过或已过期；手工登记和管理员跳过均不可发布。');
       const { asset, ...parsed } = await validate(row.draft);
       row.releases[asset.version] = { ...asset, ...parsed };
       row.activeVersion = asset.version;
+      row.draftStatus = 'published';
       row.updatedAt = new Date().toISOString();
       appendAudit(row, 'publish', operator, asset.version, asset.checksum);
       return row;
@@ -273,6 +480,16 @@ export function createCatalog({ dir, fetcher = fetch }) {
       row.activeVersion = null;
       row.updatedAt = new Date().toISOString();
       appendAudit(row, 'offline', operator, version, row.releases[version].checksum);
+      return row;
+    }),
+    rollback: (id, version, operator) => mutate((catalog) => {
+      const row = own(catalog, id) && catalog[id];
+      if (!row) throw new Error('方案不存在。');
+      if (!own(row.releases, version)) throw new Error('回退版本不存在。');
+      const from = row.activeVersion;
+      row.activeVersion = version;
+      row.updatedAt = new Date().toISOString();
+      appendAudit(row, 'rollback', operator, version, row.releases[version].checksum, { from, to: version });
       return row;
     }),
     resolve: async (id, version) => {

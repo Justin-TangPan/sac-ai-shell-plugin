@@ -75,6 +75,48 @@ test('AI Shell 原生预检桥：HTTP 错误保留为 unknown 所需的失败状
   assert.equal(directFetchCalls, 0, '原生桥失败时不静默改用插件自签名');
 });
 
+test('EPS：可解析 domainId 时注入 X-Domain-Id 且透传自定义头', async () => {
+  const calls = [];
+  const api = createCloudApi({
+    region: 'cn-north-4',
+    nativeDomainId: async () => 'domain-test-0001',
+    nativeRequest: async (args) => {
+      calls.push(args);
+      return { status: 200, headers: { 'x-request-id': 'r-eps' }, body: { enterprise_projects: [{ id: 'eps-1', name: '实验室', status: '1' }] } };
+    }
+  });
+  const r = await api.epsList();
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.projects, [{ id: 'eps-1', name: '实验室', status: '1' }]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls[0].headers['X-Domain-Id'], 'domain-test-0001');
+});
+
+test('EPS：未解析 domainId 时 401 仍为 EPS_DOMAIN_CONTEXT_REQUIRED，不把 unknown 当 pass', async () => {
+  const api = createCloudApi({
+    region: 'cn-north-4',
+    nativeDomainId: async () => null,
+    nativeRequest: async () => ({ status: 401, body: { error_code: 'EPS.0003' } })
+  });
+  const r = await api.epsList();
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, 'EPS_DOMAIN_CONTEXT_REQUIRED');
+  assert.equal(r.status, 401);
+});
+
+test('原生预检桥保持只读：非 GET 不发起原生调用', async () => {
+  let called = false;
+  const api = createCloudApi({
+    region: 'cn-north-4',
+    nativeRequest: async () => { called = true; return { status: 200, body: {} }; }
+  });
+  const r = await api.bssPriceEstimate([{ amount: 1 }]);
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, 'NATIVE_READ_ONLY');
+  assert.equal(called, false);
+});
+
 test('obsPutObject 412 → CONFLICT；发现项目从 IAM 响应提取', async () => {
   let lastOpts = null;
   const fetchImpl = async (url, opts) => {

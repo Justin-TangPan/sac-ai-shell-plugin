@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
       ['ops', '运维管理']
     ];
     /* INLINE_CONSOLE */
+    /* INLINE_PUBLISHED_PLAN_MODEL */
     // ===== 内联 design-tokens.js（ModuleLoader 不支持本地 require） =====
 /**
  * design-tokens.js — AI 商用部署工作台（新原型）设计令牌 + 样式表导出
@@ -138,6 +139,26 @@ function buildCSS() {
 .aiwb2-code{font-family:ui-monospace,monospace;font-size:12px;background:var(--soft);border-radius:3px;padding:3px 8px;color:#47505e}
 .aiwb2-ok{color:var(--green);font-weight:600}
 .aiwb2-warn{color:#9e5a10;background:#fff5e9;border:1px solid #f4d5ae;border-radius:4px;padding:10px 12px;display:block;margin:8px 0;font-size:12px}
+.aiwb2-precheck-card{padding:15px;min-width:0}
+.aiwb2-check-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;min-width:0;margin-bottom:12px}
+.aiwb2-check-title{font-size:14px;font-weight:700;color:var(--ink)}
+.aiwb2-check-sub{font-size:11px;color:var(--mut);margin-top:3px;overflow-wrap:anywhere}
+.aiwb2-check-badge{flex:none;border-radius:14px;padding:3px 10px;font-size:11px;font-weight:700;background:#f1f3f5;color:#596273}
+.aiwb2-check-badge.ok{background:#e9f7ef;color:#16834d}.aiwb2-check-badge.bad{background:#fff0ed;color:#b3412f}.aiwb2-check-badge.run{background:#eef2ff;color:#3d63d8}.aiwb2-check-badge.pending{background:#fff6e8;color:#9e5a10}
+.aiwb2-check-rows{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.aiwb2-check-row{display:flex;flex-direction:column;gap:3px;min-width:0;padding:9px 10px;background:#fff;font-size:11px;color:var(--ink);overflow-wrap:anywhere}
+.aiwb2-check-label{font-size:10px;color:var(--mut)}
+.aiwb2-eps-block{margin-top:11px;padding:10px;border:1px solid var(--line);border-radius:7px;background:#fafbfc;min-width:0}
+.aiwb2-eps-check{display:flex;align-items:center;gap:9px;min-height:28px;font-size:12px;font-weight:600;cursor:pointer;overflow-wrap:anywhere}
+.aiwb2-eps-check input{width:18px;height:18px;flex:none;margin:0;accent-color:#3d63d8;cursor:pointer}
+.aiwb2-eps-block p{font-size:10px;line-height:1.45;color:var(--mut);margin:4px 0 0 27px;overflow-wrap:anywhere}
+.aiwb2-check-empty{margin-top:10px;padding:9px 10px;border-radius:6px;background:#f5f6f8;color:#596273;font-size:11px;overflow-wrap:anywhere}
+.aiwb2-check-empty.fail{background:#fff5e9;color:#9e5a10}
+.aiwb2-check-actions{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-top:11px;min-width:0}
+.aiwb2-check-hint{font-size:10px;color:#9e5a10;overflow-wrap:anywhere}
+.aiwb2-check-details{margin-top:9px;font-size:10px;color:var(--mut);min-width:0;overflow-wrap:anywhere}
+.aiwb2-check-details summary{cursor:pointer;padding:3px 0}
+.aiwb2-check-details .aiwb2-warn{overflow-wrap:anywhere;word-break:break-word}
 .aiwb2-err{color:#b3412f;font-weight:600}
 .aiwb2-hint{display:flex;align-items:center;gap:6px;background:#eef6ff;border:1px solid #c9ddff;border-radius:4px;padding:10px 12px;font-size:12px;color:var(--blue);margin:8px 0}
 .aiwb2-line{margin:8px 0;color:var(--ink);font-size:13px}
@@ -167,6 +188,37 @@ function buildCSS() {
 .aiwb2-arch{background:linear-gradient(180deg,#f8f9fb,#fff 70%);border:1px solid #e4e7ed;border-radius:5px;padding:12px;margin:0 0 15px}
 .aiwb2-arch svg text{font-size:12px;fill:#47505e}
 
+/* 原生 AI Shell 对话输入框上方的当前方案快捷问题 */
+.aiwb2-composer-prompts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 12px 8px;margin:0 auto;max-width:980px;color:#47505e}
+.aiwb2-composer-title{font-size:12px;white-space:nowrap;color:#687381}
+.aiwb2-composer-chips{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
+.aiwb2-composer-chip{font:inherit;font-size:12px;line-height:1.35;padding:6px 11px;border-radius:16px;border:1px solid #d3d9e3;background:#fff;color:#344054;cursor:pointer;max-width:100%;white-space:normal;text-align:left}
+.aiwb2-composer-chip:hover{border-color:#c7000b;color:#c7000b;background:#fffafa}
+.aiwb2-composer-chip:disabled{opacity:.5;cursor:wait}
+@media(max-width:600px){.aiwb2-composer-prompts{padding:4px 8px 7px;gap:6px}.aiwb2-composer-chips{gap:5px}.aiwb2-composer-chip{font-size:11px;padding:5px 9px}}
+
+/* 已发布固定模板的可读架构与配置 */
+.aiwb2-pub-flow{display:flex;align-items:stretch;gap:8px;overflow-x:auto;padding:8px 2px 12px}
+.aiwb2-pub-flow-node{display:flex;flex-direction:column;justify-content:center;gap:5px;min-width:140px;max-width:190px;padding:11px 12px;border:1px solid #cbd7ea;border-radius:10px;background:#f4f8ff;flex:1}
+.aiwb2-pub-flow-node.contextual{border-style:dashed;background:#fbfcfe}
+.aiwb2-pub-flow-node b{font-size:12px;color:#20242c}
+.aiwb2-pub-flow-node span{font-size:11px;line-height:1.45;color:#687381}
+.aiwb2-pub-flow-arrow{align-self:center;color:#687381;font-size:20px;flex:none}
+.aiwb2-pub-graph-scroll{overflow:auto;border:1px solid #e3e6eb;border-radius:10px;background:#f8fafc;padding:8px;margin:8px 0}
+.aiwb2-pub-graph{display:block;width:100%;min-width:700px;height:auto}
+.aiwb2-pub-edge{fill:none;stroke:#8190a5;stroke-width:2}
+.aiwb2-pub-node{fill:#fff;stroke:#b9c7da;stroke-width:1.5}
+.aiwb2-pub-node-title{font-size:13px;font-weight:700;fill:#20242c}
+.aiwb2-pub-node-sub{font-size:10px;fill:#687381}
+.aiwb2-pub-details{margin:8px 0;color:#47505e;font-size:12px;overflow-wrap:anywhere}
+.aiwb2-pub-details summary{cursor:pointer;color:#3d63d8}
+.aiwb2-pub-details code{font-size:11px;overflow-wrap:anywhere}
+.aiwb2-pub-required{display:inline-block;margin-left:6px;padding:1px 5px;border-radius:9px;background:#fff0ed;color:#b42318;font-size:10px;white-space:nowrap}
+.aiwb2-pub-missing{font-weight:700;color:#b42318}
+.aiwb2-pub-next{margin-top:12px;padding:11px 13px;border:1px solid #bdd5fa;border-radius:8px;background:#f2f7ff;color:#344054;font-size:12px;line-height:1.55}
+.aiwb2-pub-config td:first-child{width:32%;min-width:120px}
+@media(max-width:600px){.aiwb2-pub-flow-node{min-width:130px}.aiwb2-pub-config td:first-child{width:38%;min-width:105px}}
+
 /* ===== 运维指标卡 ===== */
 .aiwb2-ops{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0}
 .aiwb2-opscard{border:1px solid var(--line);border-radius:8px;padding:12px;text-align:center;background:#fff}
@@ -186,7 +238,11 @@ function buildCSS() {
   .aiwb2-foot .aiwb2-btn.pri{margin-left:0;width:100%}
   .aiwb2-btn{padding:7px 14px;font-size:12px}
   .aiwb2-btn.pri{padding:9px 16px}
+  .aiwb2-check-rows{grid-template-columns:1fr}
+  .aiwb2-check-head{gap:6px}
+  .aiwb2-check-actions>.aiwb2-btn{width:100%}
 }
+@media (max-width:360px){.aiwb2-check-head{flex-direction:column}.aiwb2-check-badge{align-self:flex-start}}
 `;
 }
 
@@ -204,6 +260,37 @@ function buildCSS() {
         h('div', { className: 'aiwb2-mcard', onClick: (e) => e.stopPropagation() },
           h('h4', null, title), children,
           h('div', { style: { display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 } }, actions)));
+    }
+
+    // ============ SR-10 / SR-11 渲染助手：应用健康三态 + 运维能力开关 ============
+    const HEALTH_TEXT = { pass: '健康检查通过', fail: '应用异常', unknown: '应用健康待核验' };
+    const HEALTH_COLOR = { pass: 'var(--green)', fail: '#b3412f', unknown: '#9e5a10' };
+    const healthText = (health) => HEALTH_TEXT[health] || HEALTH_TEXT.unknown;
+    const healthColor = (health) => HEALTH_COLOR[health] || HEALTH_COLOR.unknown;
+    const healthState = (v) => {
+      const h = v?.instance?.health;
+      return h === 'pass' || h === 'fail' ? h : 'unknown';
+    };
+    function HealthBadge({ health, act, viewFaultStage = 'ops' }) {
+      return h('span', { style: { marginLeft: 'auto', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+        h('span', { style: { color: healthColor(health), fontWeight: 600 } }, `${health === 'unknown' ? '○' : '●'} ${healthText(health)}`),
+        health === 'unknown' ? h('span', { style: { color: '#9e5a10', fontWeight: 400 } }, '仅资源创建成功，不代表应用已就绪。') : null,
+        health === 'fail' && act ? h('button', { className: 'aiwb2-btn', style: { fontSize: 11, padding: '2px 8px' }, onClick: () => act('stage', { stage: viewFaultStage }) }, '查看故障') : null);
+    }
+    function opCapabilities(v) {
+      if (v?.solution?.published !== true) return null;
+      const cap = v?.solution?.delivery?.capability;
+      const on = (key) => !!(cap && typeof cap === 'object' && cap[key] === true);
+      return { monitor: on('monitor'), logs: on('logs'), resize: on('resize'), uninstall: on('uninstall') };
+    }
+    function capabilityNotes(cap) {
+      if (!cap) return null;
+      const notes = [];
+      if (!cap.monitor) notes.push('该方案未接入监控');
+      if (!cap.logs) notes.push('未接入日志');
+      if (!cap.resize) notes.push('未接入升配');
+      if (!cap.uninstall) notes.push('未接入卸载');
+      return notes.join(' · ');
     }
 
     // ============ API 通道（fetch /api/aiwb；Host 侧 connection.fetch 注册路由） ============
@@ -266,6 +353,12 @@ function buildCSS() {
     const emptySubscribe = () => () => {};
     const emptyState = () => null;
     const snapshotOf = (source) => typeof source?.getSnapshot === 'function' ? source.getSnapshot() : source?.value;
+    const COMPOSER_VIEW_EVENT = 'aiwb:composer-view';
+
+    function publishComposerView(sessionId, view) {
+      if (!sessionId || !view?.solution?.published) return;
+      window.dispatchEvent(new CustomEvent(COMPOSER_VIEW_EVENT, { detail: { sessionId, view } }));
+    }
 
     async function sendSessionPrompt(ctx, id, text) {
       const sessions = svcOf(ctx, 'sessions');
@@ -277,45 +370,120 @@ function buildCSS() {
       } finally { handle.release(); }
     }
 
+    function ComposerPromptDock({ ctx, sessionId }) {
+      const api = React.useMemo(() => makeApi(), []);
+      const [view, setView] = React.useState(null);
+      const [busy, setBusy] = React.useState(false);
+      const current = svcOf(ctx, 'uiSession')?.adapter?.current;
+      const activeChat = React.useSyncExternalStore(
+        current ? (listen) => current.subscribe(listen) : emptySubscribe,
+        current ? () => snapshotOf(current) : emptyState
+      )?.key;
+      const targetSessionId = activeChat || sessionId;
+      React.useEffect(() => {
+        if (!targetSessionId) { setView(null); return undefined; }
+        let alive = true;
+        setView(null);
+        const accept = (snapshot) => {
+          if (!alive) return;
+          setView(snapshot?.solution?.published ? snapshot : null);
+        };
+        const onPublished = (event) => {
+          if (event.detail?.sessionId === targetSessionId) accept(event.detail.view);
+        };
+        const refresh = async () => {
+          try {
+            const result = await api.call('get', { dsh: targetSessionId });
+            if (!alive) return;
+            if (result?.ok && result.view?.solution?.published) {
+              accept({ ...result.view, schema: result.schema || {}, defaults: result.defaults || {}, presetPrompts: result.presetPrompts || [] });
+            } else accept(null);
+          } catch { accept(null); /* 普通会话或尚未绑定方案时不显示方案提示词。 */ }
+        };
+        window.addEventListener(COMPOSER_VIEW_EVENT, onPublished);
+        refresh();
+        const timer = setInterval(refresh, 5000);
+        return () => { alive = false; clearInterval(timer); window.removeEventListener(COMPOSER_VIEW_EVENT, onPublished); };
+      }, [api, targetSessionId]);
+
+      const prompts = (view?.presetPrompts || view?.solution?.presetPrompts || []).filter((item) =>
+        item && typeof item === 'object' && typeof item.prompt === 'string' &&
+        (!item.stages?.length || item.stages.includes(view?.conversation?.stage)));
+      if (!prompts.length) return null;
+      return h('section', { className: 'aiwb2-composer-prompts', 'aria-label': '当前方案快捷问题' },
+        h('span', { className: 'aiwb2-composer-title' }, '你可以继续：'),
+        h('div', { className: 'aiwb2-composer-chips' }, prompts.map((item) => h('button', {
+          key: item.id || item.label, type: 'button', className: 'aiwb2-composer-chip',
+          disabled: busy || !targetSessionId, title: item.prompt,
+          onClick: async () => {
+            setBusy(true);
+            try { await sendSessionPrompt(ctx, targetSessionId, item.prompt); }
+            catch (error) { window.alert(String(error?.message || error)); }
+            finally { setBusy(false); }
+          }
+        }, item.label))));
+    }
+
     // ============ 五阶段视图（按原型：callout / configgrid / statusline / actiongrid） ============
     function PublishedPlan({ v }) {
-      const plan = v.solution.plan;
-      const groups = [];
-      const placed = new Set();
-      let pending = plan.resources.slice();
-      while (pending.length) {
-        const eligible = pending.filter((resource) => resource.dependsOn.every((dependency) => placed.has(dependency)));
-        const group = eligible.length ? eligible : pending;
-        groups.push(group);
-        for (const resource of group) placed.add(resource.address);
-        pending = pending.filter((resource) => !placed.has(resource.address));
-      }
-      const graph = h('div', { style: { display: 'flex', gap: 14, overflowX: 'auto', paddingBottom: 10 } },
-        groups.map((group, i) => h('div', { key: i, style: { minWidth: 135, flex: 1, display: 'grid', alignContent: 'start', gap: 6 } },
-          group.map((resource) => h('div', { key: resource.address, style: { border: '1px solid #dce1e8', borderRadius: 6, padding: 7, background: '#f7f9fb', overflowWrap: 'anywhere' } },
-            h('b', null, resource.address.split('.')[1]),
-            h('div', { className: 'aiwb2-note' }, resource.type),
-            resource.dependsOn.length ? h('div', { className: 'aiwb2-note' }, '← ' + resource.dependsOn.map((dependency) => dependency.split('.')[1]).join('、')) : null)))));
+      const model = buildPublishedPlanModel(v);
+      const width = Math.max(760, (model.positionedNodes.length ? Math.max(...model.positionedNodes.map((node) => node.x)) : 0) + 250);
+      const height = Math.max(140, ...model.positionedNodes.map((node) => node.y + 95));
+      const nodeByAddress = new Map(model.positionedNodes.map((node) => [node.address, node]));
+      const graph = h('div', { className: 'aiwb2-pub-graph-scroll', role: 'region', 'aria-label': 'Terraform 资源依赖图，可横向滚动查看' },
+        h('svg', { className: 'aiwb2-pub-graph', viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': '根据正式 Terraform 资源依赖关系生成的架构图' },
+          model.graphEdges.map((edge) => {
+            const from = nodeByAddress.get(edge.from), to = nodeByAddress.get(edge.to);
+            if (!from || !to) return null;
+            const startX = from.x + 210, startY = from.y + 31, endX = to.x, endY = to.y + 31;
+            return h('path', { key: `${edge.from}->${edge.to}`, d: `M ${startX} ${startY} C ${startX + 30} ${startY}, ${endX - 30} ${endY}, ${endX} ${endY}`, className: 'aiwb2-pub-edge', markerEnd: 'url(#aiwb2-arrow)' });
+          }),
+          h('defs', null, h('marker', { id: 'aiwb2-arrow', markerWidth: 8, markerHeight: 8, refX: 7, refY: 4, orient: 'auto', markerUnits: 'strokeWidth' },
+            h('path', { d: 'M0,0 L8,4 L0,8 z', fill: '#8190a5' }))),
+          model.positionedNodes.map((node) => h('g', { key: node.address, transform: `translate(${node.x},${node.y})` },
+            h('rect', { width: 210, height: 62, rx: 9, className: 'aiwb2-pub-node' }),
+            h('text', { x: 12, y: 25, className: 'aiwb2-pub-node-title' }, node.label),
+            h('text', { x: 12, y: 45, className: 'aiwb2-pub-node-sub' }, node.purpose)))));
+      const flow = h('div', { className: 'aiwb2-pub-flow', 'aria-label': '用户访问与应用关系' },
+        model.accessFlow.map((item, index) => h(React.Fragment, { key: item.label },
+          index ? h('span', { className: 'aiwb2-pub-flow-arrow', 'aria-hidden': 'true' }, '→') : null,
+          h('div', { className: `aiwb2-pub-flow-node${item.managed ? ' managed' : ' contextual'}` },
+            h('b', null, item.label), h('span', null, item.detail)))));
       return h('div', null,
         h('section', { className: 'aiwb2-card' },
-          h('h3', null, v.solution.name),
-          h('p', null, v.solution.description),
-          h('p', { className: 'aiwb2-note' }, '发布版本 ' + v.solution.assetVersion + (v.solution.previewOnly ? ' · 仅规划预览' : ''))),
+          h('h3', null, model.name),
+          h('p', null, model.description),
+          h('p', { className: 'aiwb2-note' }, '正式发布版本 ' + model.version + (model.previewOnly ? ' · 仅规划预览' : ''))),
         h('section', { className: 'aiwb2-card' },
-          h('h3', null, 'Terraform 架构'),
-          graph,
+          h('h3', null, '用户访问与应用关系'), flow,
+          h('p', { className: 'aiwb2-note' }, 'Cloud Shell SSH 隧道访问；Hermes 应用及应用侧模型服务不是本模板创建的独立云资源。'),
+          h('h3', null, 'Terraform 资源依赖'), graph,
+          h('p', { className: 'aiwb2-note' }, '箭头表示正式发布 Terraform 解析出的 dependsOn；窄屏可横向滚动，技术地址见下方详情。'),
+          h('details', { className: 'aiwb2-pub-details' },
+            h('summary', null, '展开 Terraform 地址与依赖明细'),
+            h('ul', null, model.resources.map((resource) => h('li', { key: resource.address },
+              h('code', null, resource.address), ' — ', resource.technicalDependencies.length ? resource.technicalDependencies.join('、') : '无前置依赖')))),
           h('h3', null, '资源清单'),
           h('table', { className: 'aiwb2-table' },
-            h('thead', null, h('tr', null, h('th', null, '资源地址'), h('th', null, '依赖'))),
-            h('tbody', null, plan.resources.map((resource) => h('tr', { key: resource.address },
-              h('td', null, resource.address), h('td', null, resource.dependsOn.join('、') || '—')))))),
+            h('thead', null, h('tr', null, h('th', null, '资源 / 数量'), h('th', null, '用途 / 说明'))),
+            h('tbody', null, model.inventory.map((resource, index) => h('tr', { key: resource.address || `embedded-${index}` },
+              h('td', null, h('b', null, resource.label), h('div', { className: 'aiwb2-note' }, resource.quantity)),
+              h('td', null, resource.purpose)))))),
         h('section', { className: 'aiwb2-card' },
           h('h3', null, '模板默认配置'),
-          h('dl', null, Object.entries(v.schema || {}).map(([key, field]) =>
-            h(React.Fragment, { key }, h('dt', null, field.label), h('dd', null, field.default)))),
-          plan.requiredVariables.length ? h('p', null, '尚需设置的模板变量 ' + plan.requiredVariables.join('、')) : null,
-          h('p', null, 'Terraform Outputs ' + (plan.outputs.join('、') || '无')),
-          v.solution.usage ? h('p', null, v.solution.usage) : null));
+          h('table', { className: 'aiwb2-table aiwb2-pub-config' },
+            h('thead', null, h('tr', null, h('th', null, '配置项'), h('th', null, '值与说明'))),
+            h('tbody', null, model.configuration.map((item) => h('tr', { key: item.key },
+              h('td', null, h('b', null, item.label), item.required ? h('span', { className: 'aiwb2-pub-required' }, '必填') : null),
+              h('td', null, h('div', { className: item.missing ? 'aiwb2-pub-missing' : '' }, item.value),
+                item.help ? h('div', { className: 'aiwb2-note' }, item.help) : null,
+                item.options ? h('div', { className: 'aiwb2-note' }, '可选：' + item.options) : null))))),
+          model.requiredVariables.length ? h('p', { className: 'aiwb2-warn' }, '模板变量仍待填写：' + model.requiredVariables.join('、')) : null,
+          h('div', { className: 'aiwb2-pub-next' }, '下一步：前往“资源选购”填写 SSH 密钥对名称等必填项，再运行 Host 原生预检和真实报价。此方案规划页不展示演示价格，也未执行部署。'),
+          model.outputs.length ? h('details', { className: 'aiwb2-pub-details' },
+            h('summary', null, '部署后由 Host outputs / state 提供的信息'),
+            h('ul', null, model.outputs.map((output) => h('li', { key: output }, output)))) : null,
+          model.usage ? h('p', null, model.usage) : null));
     }
 
     function StagePlan({ v }) {
@@ -365,43 +533,44 @@ function buildCSS() {
     function HostDeploymentEvidence({ evidence }) {
       if (!evidence?.available) {
         return h('div', { className: 'aiwb2-statusline warn' },
-          h('span', null, `未读取到与当前会话匹配的 AI Shell Terraform 工作区证据（${evidence?.status || 'unknown'}）。`));
+          h('span', null, `尚未生成与当前配置匹配的部署预检数据（${evidence?.status || 'unknown'}）。`));
       }
       const plan = evidence.plan;
       const quote = evidence.quote;
       const prechecks = evidence.prechecks;
       return h('div', { className: 'aiwb2-card' },
-        h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 8 } }, 'AI Shell 原生 Terraform 证据（只读）'),
+        h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 8 } }, '部署计划与真实预检（只读）'),
         evidence.deployment?.applied || evidence.deployment?.destroyed ? h('div', null,
-          h('p', null, evidence.deployment.destroyed ? '云资源已卸载（Terraform 状态已核验）' : `已登记 ${evidence.deployment.resourceCount} 项云资源，应用健康尚待核验。`),
+          h('p', null, evidence.deployment.destroyed ? '云资源已卸载（状态已核验）' : `已登记 ${evidence.deployment.resourceCount} 项云资源，应用健康尚待核验。`),
           (evidence.deployment.resources || []).map((resource) => h('div', { className: 'aiwb2-note', key: resource.address }, resource.address + ' · ' + (resource.id || '—'))),
           Object.entries(evidence.deployment.instructions || {}).map(([key, value]) => h('section', { key },
             h('h4', null, { access_instructions: '访问应用', initialization_instructions: '初始化模型', operations_instructions: '运维与备份' }[key]),
             h('p', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, value)))) : null,
         h('div', { className: `aiwb2-statusline${plan?.current && quote?.complete && evidence.designCheck?.ok ? '' : ' warn'}` },
-          h('span', null, plan?.saved ? `Plan：${plan.actions?.create || 0} 新建 / ${plan.actions?.change || 0} 变更 / ${plan.actions?.destroy || 0} 销毁` : '尚无保存的 Terraform plan')),
+          h('span', null, plan?.saved ? `部署计划：${plan.actions?.create || 0} 新建 / ${plan.actions?.change || 0} 变更 / ${plan.actions?.destroy || 0} 销毁` : '尚无保存的部署计划')),
         evidence.designCheck
           ? h('div', { className: evidence.designCheck.ok ? 'aiwb2-note' : 'aiwb2-warn' },
-              evidence.designCheck.ok ? 'Host 设计校验已记录通过。' : 'Host 设计校验尚未记录为通过；请查看实际校验诊断。')
+              evidence.designCheck.ok ? '模板设计校验已通过。' : '模板设计校验未通过；请查看校验诊断。')
           : null,
         prechecks
-          ? h('div', { className: prechecks.allKnown && prechecks.allPass ? 'aiwb2-note' : 'aiwb2-warn' },
-              `最近真实预检：${prechecks.allKnown && prechecks.allPass ? '全部通过' : `未知 ${prechecks.unknownItems.length} 项 / 未通过 ${prechecks.failItems.length} 项`}${prechecks.checkedAt ? ` · ${prechecks.checkedAt}` : ''}`)
+          ? h('div', { className: prechecks.allKnown && prechecks.allPass && prechecks.epsVerified ? 'aiwb2-note' : 'aiwb2-warn' },
+              `最近真实预检：${prechecks.epsDeclarationOnly ? 'EPS 仅记录为默认项目声明，未核验；' : ''}${prechecks.allKnown && prechecks.allPass ? (prechecks.epsVerified ? '检查项通过' : '其他检查项通过') : `未知 ${prechecks.unknownItems.length} 项 / 未通过 ${prechecks.failItems.length} 项`}${prechecks.checkedAt ? ` · ${prechecks.checkedAt}` : ''}`)
           : h('div', { className: 'aiwb2-note' }, '尚无绑定此配置版本的真实预检记录。'),
         quote
           ? h('div', null,
               h('div', { className: quote.complete ? 'aiwb2-note' : 'aiwb2-warn' },
-                `${quote.complete ? 'Host 月度报价' : 'Host 已计价小计'}：${quote.currency} ${Number(quote.totalMonthly).toFixed(2)}/${quote.period}`),
+                `${quote.complete ? '月度报价' : '已计价小计'}：${quote.currency} ${Number(quote.totalMonthly).toFixed(2)}/${quote.period}`),
               quote.items.map((item, i) => h('div', { className: 'aiwb2-stepitem', key: item.address + i },
                 h('span', null, item.address), h('span', null, item.monthly == null ? '未计价' : `${item.currency} ${item.monthly.toFixed(2)}/月`))),
               quote.unpriced.map((item, i) => h('div', { className: 'aiwb2-warn', key: 'unpriced' + i }, `未计价：${item}`)))
-          : h('div', { className: 'aiwb2-note' }, 'Host 尚未写入 cost.json。'),
+          : h('div', { className: 'aiwb2-note' }, '尚未生成报价。'),
         (evidence.warnings || []).map((warning, i) => h('div', { className: 'aiwb2-warn', key: 'warning' + i }, warning)));
     }
 
     function StageSelect({ v, api, busy, act, dsh }) {
       const qdvRef = React.useRef(null);
       const [epsAcknowledged, setEpsAcknowledged] = React.useState(false);
+      const [precheckRunning, setPrecheckRunning] = React.useState(false);
       const cfg = v.config || {};
       const schema = v.schema || {};
       const locked = v.configLocked;
@@ -425,7 +594,12 @@ function buildCSS() {
               const f = schema[k];
               return h('div', { className: 'aiwb2-field', key: k },
                 h('label', null, f.label || k),
-                f.type === 'text' ? h('input', {
+                f.type === 'secret' ? h('input', {
+                  type: 'password', defaultValue: '', key: k, maxLength: f.maxLength, minLength: f.minLength,
+                  required: true, autoComplete: 'new-password', disabled: locked || busy,
+                  placeholder: '请输入实例登录密码（不回显）',
+                  onBlur: (e) => { const entered = e.target.value; if (entered !== '') act('set', { key: k, value: entered }); e.target.value = ''; }
+                }) : f.type === 'text' ? h('input', {
                   type: 'text', defaultValue: String(cfg[k]), key: String(cfg[k]), maxLength: f.maxLength,
                   required: f.required, pattern: f.pattern, disabled: locked || busy,
                   placeholder: f.required ? '请输入当前账号已有的资源名称' : '可选',
@@ -436,20 +610,40 @@ function buildCSS() {
                   value: String(cfg[k]),
                   disabled: locked || busy,
                   onChange: (e) => act('set', { key: k, value: e.target.value })
-                }, f.options.map((o) => h('option', { key: o, value: o }, String(o) + (String(f.default) === String(o) ? '（默认）' : '')))),
-                h('div', { className: 'aiwb2-def' }, `模板默认：${f.default}`));
+                }, f.options.map((o) => {
+                  const label = formatPublishedOptionLabel(k, o, cfg, v.defaults || {});
+                  return h('option', { key: o, value: o }, label + (String(f.default) === String(o) ? '（默认）' : ''));
+                })));
             }))),
-        // 状态条（原型 statusline：绿底/橙底卡片）
-        h('div', { className: `aiwb2-statusline${val.ok ? '' : ' warn'}` },
-          h('span', { className: val.ok ? 'aiwb2-ok' : 'aiwb2-err' }, val.ok ? '✓' : '✗'),
-          h('span', null, val.ok ? '配额预检通过 · 规格可选 · 参数有效' : (val.errors?.[0]?.message || '未执行配额预检')),
-          (!val.ok || v.solution.published) ? h('button', { className: 'aiwb2-btn', style: { marginLeft: 'auto' }, disabled: busy,
-            onClick: () => v.solution.published ? act('precheck', { dsh, epsAcknowledged }) : act('validate') },
-            v.solution.published ? '运行华为云只读预检' : '重新预检') : null),
-        v.solution.published ? h('label', { className: 'aiwb2-note', style: { display: 'flex', alignItems: 'center', gap: 6, margin: '6px 0' } },
-          h('input', { type: 'checkbox', checked: epsAcknowledged, disabled: busy, onChange: (e) => setEpsAcknowledged(e.target.checked) }),
-          '如 EPS Token 接口不可用，本次预检声明使用默认企业项目（只影响预检记录，不会创建云资源）') : null,
-        !val.ok ? h('div', { className: 'aiwb2-warn' }, (val.errors?.[0]?.advice || '通过真实配额预检后才能部署。')) : null,
+        v.solution.published ? (() => {
+          const summary = buildDeploymentCheckSummary({ schema, config: cfg, validation: val, evidence: v.hostDeployment, epsAcknowledged, checking: precheckRunning });
+          const badge = summary.status === '通过' ? 'ok' : summary.status === '未通过' ? 'bad' : summary.status === '检查中' ? 'run' : 'pending';
+          const runPrecheck = async () => {
+            setPrecheckRunning(true);
+            try { await act('precheck', { dsh, epsAcknowledged }); }
+            finally { setPrecheckRunning(false); }
+          };
+          const row = (label, value, key) => h('div', { className: 'aiwb2-check-row', key }, h('span', { className: 'aiwb2-check-label' }, label), h('span', null, value));
+          return h('section', { className: 'aiwb2-card aiwb2-precheck-card', 'aria-label': '部署前检查' },
+            h('div', { className: 'aiwb2-check-head' },
+              h('div', null, h('div', { className: 'aiwb2-check-title' }, '部署前检查'), h('div', { className: 'aiwb2-check-sub' }, '检查配置、配额和部署条件；只读操作，不会创建云资源。')),
+              h('span', { className: `aiwb2-check-badge ${badge}` }, summary.status)),
+            h('div', { className: 'aiwb2-check-rows' },
+              row('必填参数', summary.requiredText, 'required'), row('配额与规格', summary.capacityText, 'capacity'),
+              row('企业项目', summary.epsText, 'eps'), row('部署清单', summary.planText, 'plan'), row('真实报价', summary.quoteText, 'quote')),
+            h('div', { className: 'aiwb2-eps-block' },
+              h('label', { className: 'aiwb2-eps-check' }, h('input', { type: 'checkbox', checked: epsAcknowledged, disabled: busy, onChange: (e) => setEpsAcknowledged(e.target.checked) }), h('span', null, '使用账号默认企业项目')),
+              h('p', null, epsAcknowledged ? '已选择账号默认企业项目作为交付方式（客户确认）；该确认不代表 EPS 权限或资源归属已核验。' : '请选择是否接受账号默认企业项目作为交付方式；如需选择已有项目或另行创建项目，需产品裁决并接通 EPS 域级通道。')),
+            !v.hostDeployment?.prechecks ? h('div', { className: 'aiwb2-check-empty' }, summary.missing.length ? `必填项待填写：${summary.missing.join('、')}；只读预检可先运行，部署前需补填。` : '尚未运行只读预检。运行后查看配额、规格和可确认的部署条件（不依赖必填项）。') : null,
+            summary.status === '未通过' ? h('div', { className: 'aiwb2-check-empty fail' }, val.errors?.[0]?.advice || '存在未通过项，请查看检查结果并修正配置。') : null,
+            h('div', { className: 'aiwb2-check-actions' }, h('button', { className: 'aiwb2-btn', disabled: busy || precheckRunning, onClick: runPrecheck }, precheckRunning ? '正在运行只读预检…' : '运行只读预检'),
+              h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('workflow', { operation: 'quote' }) }, v.hostDeployment?.quote?.complete ? '重新获取真实报价' : '获取真实报价'),
+              summary.missing.length ? h('span', { className: 'aiwb2-check-hint' }, `必填项未填：${summary.missing.join('、')}（部署前补填）`) : null),
+            h('details', { className: 'aiwb2-check-details' }, h('summary', null, '查看检查证据与技术详情'),
+              h('p', null, 'Hermes Terraform 声明了 enterprise_project_id，默认值为 null；当前 catalog 参数白名单未开放此变量。官方 ListEnterpriseProject 接口的 AK/SK 调用需域级上下文 X-Domain-Id，当前 Host 原生预检桥未注入该请求头，因此无法确认实际 EPS ID、权限或资源归属。此复选框只记录客户接受默认项目作为交付方式，不计为 EPS 核验通过。'),
+              h(HostDeploymentEvidence, { evidence: v.hostDeployment })));
+        })() : null,
+        v.solution.published ? null : !val.ok ? h('div', { className: 'aiwb2-warn' }, (val.errors?.[0]?.advice || '通过真实配额预检后才能部署。')) : null,
         v.solution.published ? null : quote
           ? h('div', { className: 'aiwb2-statusline' },
               h('span', { className: quote.status === 'valid' ? 'aiwb2-ok' : 'aiwb2-err' }, quote.status === 'valid' ? '✓' : '✗'),
@@ -458,12 +652,8 @@ function buildCSS() {
           : v.solution.published ? null : h('div', { className: 'aiwb2-statusline warn' },
               h('span', null, '暂无报价：修改参数后自动询价，或'),
               h('button', { className: 'aiwb2-btn', style: { marginLeft: 'auto' }, disabled: busy, onClick: () => act('quote', {}) }, '立即询价')),
-        v.solution.published ? h(HostDeploymentEvidence, { evidence: v.hostDeployment }) : null,
-        v.solution.published ? h('div', { className: 'aiwb2-chips' },
-          h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('workflow', { operation: 'quote' }) }, 'AI 询价与部署预检'),
-          h('button', { className: 'aiwb2-btn', disabled: busy || v.solution.previewOnly, onClick: () => act('workflow', { operation: 'deploy' }) }, 'AI 引导部署')) : null,
         h('div', { className: 'aiwb2-note' }, v.solution.published
-          ? '固定方案仅展示 Host 原生 Terraform 计划与报价工件；金额不完整时按小计显示。点击上方按钮执行华为云只读预检。'
+          ? (v.hostDeployment?.quote?.complete ? '报价按当前部署清单生成；配置变化后需重新检查。' : '尚未获取真实报价。')
           : '演示方案使用模拟估算。'));
     }
 
@@ -473,7 +663,7 @@ function buildCSS() {
       const pct = Math.round(((t.currentStep || 0) / (t.total || 5)) * 100);
       return h('div', null,
         h('div', { className: `aiwb2-statusline${t.status === 'failed' ? ' warn' : ''}` },
-          h('b', null, t.status === 'succeeded' ? '部署成功 · 应用已就绪' : t.status === 'running' ? '正在执行部署任务' : '部署失败 · 等待处理'),
+          h('b', null, t.status === 'succeeded' ? `部署成功 · ${healthText(healthState(v))}` : t.status === 'running' ? '正在执行部署任务' : '部署失败 · 等待处理'),
           h('span', { style: { marginLeft: 'auto', fontFamily: 'ui-monospace,monospace', fontSize: 11 } }, `任务 #${t.externalTaskId || t.id}`)),
         h('div', { className: 'aiwb2-card' },
           h('div', { className: 'aiwb2-bar' }, h('div', { className: 'aiwb2-barin', style: { width: `${pct}%` } })),
@@ -509,7 +699,7 @@ function buildCSS() {
         h('div', { className: 'aiwb2-statusline' },
           h('span', { className: 'aiwb2-ok' }, '✓'),
           h('b', null, `应用已交付 · ${inst.label}（${inst.id}）`),
-          h('span', { style: { marginLeft: 'auto', fontSize: 11 } }, '健康检查通过（模拟）')),
+          h(HealthBadge, { health: healthState(v), act })),
         h('div', { className: 'aiwb2-card' },
           h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 10 } }, '应用访问'),
           inst.accessUrl
@@ -544,23 +734,26 @@ function buildCSS() {
     }
 
     // —— 运维操作卡片组（原型实例管理卡片网格） ——
-    function OpsCards({ act, busy, inst, openResize, openUninstall, setTick }) {
-      const card = (title, desc, btn, disabled, onClick) =>
+    function OpsCards({ act, busy, inst, openResize, openUninstall, setTick, cap }) {
+      const gate = (key) => !!(cap && !cap[key]);
+      const card = (title, desc, btn, disabled, onClick, gateNote) =>
         h('div', { className: 'aiwb2-card', style: { padding: '10px 12px' } },
           h('div', { style: { fontWeight: 700, fontSize: 13 } }, title),
           h('div', { style: { fontSize: 11, color: '#9aa0ab', margin: '2px 0 8px' } }, desc),
-          h('button', { className: btn === 'danger' ? 'aiwb2-btn danger' : 'aiwb2-btn', disabled, onClick }, title === 'AI 健康检查' ? '立即检查' : title === '资源扩容' ? '升配' : '执行'));
+          gateNote ? h('div', { className: 'aiwb2-note', style: { margin: '0 0 8px', color: '#9e5a10' } }, gateNote) : null,
+          h('button', { className: btn === 'danger' ? 'aiwb2-btn danger' : 'aiwb2-btn', disabled: disabled || !!gateNote, onClick: gateNote ? undefined : onClick }, title === 'AI 健康检查' ? '立即检查' : title === '资源扩容' ? '升配' : '执行'));
       return h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, margin: '10px 0' } },
-        card('AI 健康检查', '检查资源与应用运行状态', null, false, () => setTick?.((t) => t + 1)),
-        card('资源扩容', '仅支持升配（确认新增费用）', null, inst.state !== 'running', openResize),
-        card('运行日志', '聚合应用与部署日志', null, false, () => setTick?.((t) => t + 1)),
-        card('方案卸载', '确认释放范围与数据影响', 'danger', inst.state !== 'running', openUninstall));
+        card('AI 健康检查', '检查资源与应用运行状态', null, false, () => setTick?.((t) => t + 1), gate('monitor') ? '该方案未接入监控' : null),
+        card('资源扩容', '仅支持升配（确认新增费用）', null, inst.state !== 'running', openResize, gate('resize') ? '未接入升配' : null),
+        card('运行日志', '聚合应用与部署日志', null, false, () => setTick?.((t) => t + 1), gate('logs') ? '未接入日志' : null),
+        card('方案卸载', '确认释放范围与数据影响', 'danger', inst.state !== 'running', openUninstall, gate('uninstall') ? '未接入卸载' : null));
     }
 
     function StageOps({ v, api, busy, act, openUninstall, openResize }) {
       const [metrics, setMetrics] = React.useState(null);
       const [tick, setTick] = React.useState(0);
       const inst = v.instance;
+      const cap = opCapabilities(v);
       React.useEffect(() => {
         if (!inst) return;
         let alive = true;
@@ -570,33 +763,50 @@ function buildCSS() {
         return () => { alive = false; };
       }, [v.conversation.id, v.task?.status, tick, !!inst]);
       if (!inst) return h('div', { className: 'aiwb2-callout' }, '暂无运行中实例（运维阶段需先完成部署）。');
+      const monitorBlock = cap && !cap.monitor
+        ? h('div', { className: 'aiwb2-warn' }, '该方案未接入监控：统一监控与 AI 健康检查不可用。')
+        : h(React.Fragment, null,
+            // 中部：关键监控指标（原型三指标卡）
+            metrics ? h('div', { className: 'aiwb2-ops' },
+              h('div', { className: 'aiwb2-opscard' }, h('b', null, `${metrics.metrics.cpu}%`), h('i', null, 'CPU 使用率（模拟）')),
+              h('div', { className: 'aiwb2-opscard' }, h('b', null, `${metrics.metrics.memory}%`), h('i', null, '内存使用率（模拟）')),
+              h('div', { className: 'aiwb2-opscard' },
+                h('b', { style: { color: healthColor(inst.health) } }, healthText(inst.health)),
+                h('i', null, '应用健康'),
+                inst.health === 'fail' ? h('button', { className: 'aiwb2-btn', style: { fontSize: 11, padding: '2px 8px', marginTop: 6 }, onClick: () => setTick((t) => t + 1) }, '查看故障') : null))
+              : h('div', { className: 'aiwb2-callout' }, '指标加载中…'),
+            // 统一监控（原型：近 1 小时 CPU / 内存折线，模拟数据）
+            metrics ? h('div', { className: 'aiwb2-card' },
+              h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 6 } }, '统一监控'),
+              h('div', { style: { fontSize: 11, color: '#9aa0ab', marginBottom: 4 } }, '近 1 小时 CPU / 内存 · 模拟监控数据'),
+              h(MiniChart, { cpu: metrics.metrics.cpu, mem: metrics.metrics.memory })) : null);
+      const logsBlock = cap && !cap.logs
+        ? h('div', { className: 'aiwb2-warn' }, '未接入日志：该方案暂不提供运行日志查询。')
+        : (metrics ? h('details', { className: 'aiwb2-card' },
+            h('summary', { style: { fontWeight: 700, fontSize: 13, cursor: 'pointer' } }, cap ? '运行日志' : '运行日志（模拟）'),
+            metrics.logs.map((l, i) => h('div', { key: i, className: 'aiwb2-line', style: { fontSize: 12 } }, h('span', { className: 'aiwb2-code' }, l.message)))) : null);
       return h('div', null,
         h('div', { className: 'aiwb2-statusline' },
           h('span', { className: inst.state === 'running' ? 'aiwb2-ok' : 'aiwb2-err' }, inst.state === 'running' ? '●' : '○'),
           h('b', null, `${v.design?.name || v.solution.name} · ${inst.id}`),
           h('span', { style: { marginLeft: 'auto', fontSize: 11 } }, `${inst.region || ''} · ${inst.spec || ''} · ${inst.state === 'running' ? '运行中' : inst.state}`)),
-        // 中部：关键监控指标（原型三指标卡）
-        metrics ? h('div', { className: 'aiwb2-ops' },
-          h('div', { className: 'aiwb2-opscard' }, h('b', null, `${metrics.metrics.cpu}%`), h('i', null, 'CPU 使用率（模拟）')),
-          h('div', { className: 'aiwb2-opscard' }, h('b', null, `${metrics.metrics.memory}%`), h('i', null, '内存使用率（模拟）')),
-          h('div', { className: 'aiwb2-opscard' }, h('b', null, metrics.metrics.health), h('i', null, '应用状态（模拟）')))
-          : h('div', { className: 'aiwb2-callout' }, '指标加载中…'),
-        // 统一监控（原型：近 1 小时 CPU / 内存折线，模拟数据）
-        metrics ? h('div', { className: 'aiwb2-card' },
-          h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 6 } }, '统一监控'),
-          h('div', { style: { fontSize: 11, color: '#9aa0ab', marginBottom: 4 } }, '近 1 小时 CPU / 内存 · 模拟监控数据'),
-          h(MiniChart, { cpu: metrics.metrics.cpu, mem: metrics.metrics.memory })) : null,
+        monitorBlock,
         // 实例管理卡片组（原型布局）
-        h(OpsCards, { act, busy, inst, openResize, openUninstall, setTick }),
-        metrics ? h('details', { className: 'aiwb2-card' },
-          h('summary', { style: { fontWeight: 700, fontSize: 13, cursor: 'pointer' } }, '运行日志（模拟）'),
-          metrics.logs.map((l, i) => h('div', { key: i, className: 'aiwb2-line', style: { fontSize: 12 } }, h('span', { className: 'aiwb2-code' }, l.message)))) : null,
+        h(OpsCards, { act, busy, inst, openResize, openUninstall, setTick, cap }),
+        logsBlock,
+        inst.health === 'fail'
+          ? h('div', { className: 'aiwb2-warn' }, '应用异常：健康检查未通过。请通过「查看故障」进入诊断，未确认修复前不得宣称应用已就绪。')
+          : inst.health !== 'pass'
+            ? h('div', { className: 'aiwb2-statusline warn' }, '应用健康待核验：仅资源创建成功，不代表应用已就绪。')
+            : null,
         h('details', { className: 'aiwb2-card' },
           h('summary', { style: { fontWeight: 700, fontSize: 13, cursor: 'pointer' } }, '关联资源'),
           h('table', { className: 'aiwb2-table' },
             (inst.resources || []).map((r, i) => h('tr', { key: i },
               h('td', null, r.name), h('td', null, r.detail), h('td', null, r.state))))),
-        h('div', { className: 'aiwb2-note' }, '按解决方案实例统一管理；扩容仅升配、卸载需确认释放范围。监控为模拟数据（真实接入见外部接口适配说明）。'));
+        h('div', { className: 'aiwb2-note' }, cap
+          ? (capabilityNotes(cap) ? `按解决方案实例统一管理。${capabilityNotes(cap)}。` : '按解决方案实例统一管理；扩容仅升配、卸载需确认释放范围（以真实接口为准）。')
+          : '按解决方案实例统一管理；扩容仅升配、卸载需确认释放范围。监控为模拟数据（真实接入见外部接口适配说明）。'));
     }
 
     // —— 扩容弹窗（OP-04：仅升配 + 变更范围/新增费用说明 + 双确认）——
@@ -646,10 +856,12 @@ function buildCSS() {
     // ============ 会话与操作区（参考 HWI 面板顶部区 + LZ 绑定恢复模式） ============
     function SessionBar({ api, view, onSwitched }) {
       const [rows, setRows] = React.useState(null);
+      const [counts, setCounts] = React.useState(null);
       const [open, setOpen] = React.useState(false);
       const [busy, setBusy] = React.useState(false);
       const load = React.useCallback(() => {
         api.call('dshsessions').then((r) => { if (r?.ok) setRows(r.sessions || []); }).catch(() => {});
+        api.call('sessions').then((r) => { if (r?.ok && r.counts) setCounts(r.counts); }).catch(() => {});
       }, [api]);
       React.useEffect(() => { load(); }, [load, view?.conversation?.id, view?.conversation?.stage, view?.conversation?.status]);
       const cur = view?.conversation;
@@ -657,7 +869,7 @@ function buildCSS() {
       return h('div', { className: 'aiwb2-sbar' },
         h('span', { className: 'aiwb2-sbarname' }, `${cur.name} · ${cur.status}`),
         h('button', { className: 'aiwb2-btn', style: { fontSize: 11, padding: '3px 10px' }, onClick: () => { setOpen(!open); if (!open) load(); } },
-          rows?.length ? `部署会话 ${rows.length}` : '部署会话'),
+          counts ? `部署会话 ${counts.active}/${counts.limit}` : rows?.length ? `部署会话 ${rows.length}` : '部署会话'),
         ' ',
         h('button', {
           className: 'aiwb2-btn', style: { fontSize: 11, padding: '3px 10px' }, disabled: busy,
@@ -677,7 +889,8 @@ function buildCSS() {
             onClick: () => { setOpen(false); if (s.id !== cur.id) onSwitched(s.id, null); }
           },
             h('span', { className: 'aiwb2-sname' }, `${s.solutionName} · ${s.name}`),
-            h('span', { className: 'aiwb2-smeta' }, `${s.status}${s.instanceId ? ' · ' + s.instanceId : ''}`)))
+            h('span', { className: 'aiwb2-smeta' }, `${s.status}${s.instanceId ? ' · ' + s.instanceId : ''}`))),
+          counts ? h('div', { className: 'aiwb2-smeta', style: { padding: '7px 14px', borderTop: '1px solid var(--line)' } }, `${counts.active} / ${counts.limit} 条（未归档可用）`) : null
         ) : null);
     }
 
@@ -870,8 +1083,9 @@ function buildCSS() {
           if (scope && (snapshotOf(svcOf(ctx, 'uiSession')?.adapter?.current)?.key || entrySessionId) !== scope) return;
           if (r?.ok && r.view) {
             if (r.schema) schemaRef.current = r.schema;
-            const nv = { ...r.view, schema: r.schema || schemaRef.current || {} };
+            const nv = { ...r.view, schema: r.schema || schemaRef.current || {}, defaults: r.defaults || {}, presetPrompts: r.presetPrompts || [] };
             sidRef.current = nv.conversation.id;
+            publishComposerView(scope || nv.conversation.dshSessionId || nv.conversation.id, nv);
             setView(nv); setError(null);
           } else if (r && !r.ok) { setView(null); setError(r.error?.message || '读取失败'); }
         } catch (e) { setError(String(e?.message || e)); }
@@ -945,6 +1159,7 @@ function buildCSS() {
       if (!view) return h('div', { className: 'aiwb2' }, h('style', null, css), h('div', { className: 'aiwb2-line' }, '正在加载解决方案实践工作台…'));
 
       const v = view;
+      const cap = opCapabilities(v);
       // 会话切换（面板操作区）：拉取目标会话视图；切换后同步 DSH 会话绑定（绑定失败不阻断，见 bind 通道）
       const switchTo = async (sid, readyView) => {
         setBusy(true);
@@ -983,10 +1198,17 @@ function buildCSS() {
         if (failed) return h('button', { className: 'aiwb2-btn', onClick: () => act('stage', { stage: 'select' }) }, '返回资源选购');
         if (v.conversation.stage === 'plan') return h('button', { className: 'aiwb2-btn pri', onClick: () => act('stage', { stage: 'select' }) }, '下一步：资源选购');
         if (v.conversation.stage === 'select') {
-          if (v.solution.published) return h('button', {
-            className: 'aiwb2-btn pri', disabled: busy,
-            onClick: () => act('workflow', { operation: v.solution.previewOnly ? 'quote' : 'deploy' })
-          }, v.solution.previewOnly ? 'AI 真实询价' : '检查配置并引导部署');
+          if (v.solution.published) {
+            if (v.solution.previewOnly) return h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('workflow', { operation: 'quote' }) }, '获取真实报价');
+            const requiredMissing = Object.entries(v.schema || {}).some(([key, field]) => field?.required === true && (v.config?.[key] == null || String(v.config[key]).trim() === ''));
+            const gatesReady = !requiredMissing && v.validation?.ok === true && v.hostDeployment?.prechecks?.allKnown === true
+              && v.hostDeployment?.prechecks?.allPass === true && !v.hostDeployment?.prechecks?.epsDeclarationOnly
+              && v.hostDeployment?.prechecks?.epsVerified === true
+              && v.hostDeployment?.plan?.current === true && v.hostDeployment?.quote?.complete === true;
+            return h('button', { className: 'aiwb2-btn', disabled: busy || !gatesReady,
+              title: gatesReady ? '仅进入部署清单审查，不会直接创建资源' : '请先完成必填参数、只读预检、部署清单和真实报价检查',
+              onClick: () => gatesReady && act('workflow', { operation: 'quote' }) }, gatesReady ? '查看部署清单与费用' : '完成部署前检查后可继续');
+          }
           const disabled = !quoteOk || !valOk || busy;
           return h('button', { className: 'aiwb2-btn pri', disabled, onClick: openDeployConfirm },
             quoteOk ? '确认配置并部署' : (valOk ? '先询价' : '配额未通过'));
@@ -995,20 +1217,12 @@ function buildCSS() {
         if (v.conversation.stage === 'use') return h('button', { className: 'aiwb2-btn pri', onClick: () => act('stage', { stage: 'ops' }) }, '进入运维管理');
         return h('button', { className: 'aiwb2-btn pri', onClick: () => v.instance?.accessUrl && act('open-app', { url: v.instance.accessUrl }) }, '访问应用');
       };
-      const presetPrompts = (v.solution.presetPrompts || []).filter((item) =>
-        item && typeof item === 'object' && (!item.stages?.length || item.stages.includes(v.conversation.stage)));
-      const sendPresetPrompt = async (item) => {
-        if (!activeChat || busy) return;
-        setBusy(true); setError(null);
-        try {
-          await sendSessionPrompt(ctx, activeChat, item.prompt);
-          setNotice(`已发送「${item.label}」到当前 AI 对话。`);
-        } catch (e) { setError(String(e?.message || e)); }
-        finally { setBusy(false); }
-      };
       // L4 底栏费用（资源选购/确认场景展示；规划阶段不展示费用——需求 PL-02）
-      const showFootCost = ['select', 'deliver', 'use', 'ops'].includes(v.conversation.stage) && (v.quote || v.design?.price);
-      const footQuote = v.quote?.status === 'valid' ? v.quote : null;
+      const hostQuote = v.solution?.published && v.hostDeployment?.quote?.complete === true ? v.hostDeployment.quote : null;
+      const showFootCost = ['select', 'deliver', 'use', 'ops'].includes(v.conversation.stage) && (v.quote || v.design?.price || hostQuote || (v.solution?.published && v.conversation.stage === 'select'));
+      const footQuote = v.quote?.status === 'valid' ? v.quote : hostQuote
+        ? { total: hostQuote.totalMonthly, unit: hostQuote.period === 'month' ? '元 / 月' : `元/${hostQuote.period}` }
+        : null;
       const toggleMax = () => {
         try { srRef?.toggleFullscreen?.(); } catch { try { svcOf(ctx, 'layout')?.openRightbar(false, true); } catch { /* ignore */ } }
       };
@@ -1042,28 +1256,27 @@ function buildCSS() {
             : v.conversation.stage === 'select' ? h(StageSelect, { v, api, busy, act, dsh: activeChat })
               : v.solution.published ? h('div', null,
                 h(HostDeploymentEvidence, { evidence: v.hostDeployment }),
-                h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('workflow', { operation: 'ops' }) }, 'AI 查询真实资源与运维状态'),
-                h('button', { className: 'aiwb2-btn danger', disabled: busy || v.solution.previewOnly, onClick: () => act('workflow', { operation: 'uninstall' }) }, 'AI 规划卸载'))
+                h('button', { className: 'aiwb2-btn', disabled: busy || (cap && !cap.monitor), onClick: () => act('workflow', { operation: 'ops' }) }, 'AI 查询真实资源与运维状态'),
+                cap && !cap.monitor ? h('div', { className: 'aiwb2-warn' }, '该方案未接入监控：AI 健康检查与统一监控不可用。') : null,
+                cap && !cap.logs ? h('div', { className: 'aiwb2-warn' }, '未接入日志：该方案暂不提供运行日志查询。') : null,
+                cap && !cap.resize ? h('div', { className: 'aiwb2-warn' }, '未接入升配：该方案不支持资源扩容。') : null,
+                h('button', { className: 'aiwb2-btn danger', disabled: busy || v.solution.previewOnly || (cap && !cap.uninstall), onClick: () => act('workflow', { operation: 'uninstall' }) }, 'AI 规划卸载'),
+                cap && !cap.uninstall ? h('div', { className: 'aiwb2-warn' }, '未接入卸载：该方案不支持方案卸载。') : null)
               : v.conversation.stage === 'deliver' ? h(StageDeliver, { v, api, busy, act, openConfirm: openDeployConfirm })
                 : v.conversation.stage === 'use' ? h(StageUse, { v, act })
                   : h(StageOps, { v, api, busy, act, openUninstall, openResize }),
-          presetPrompts.length ? h('section', { className: 'aiwb2-card' },
-            h('h3', { style: { fontSize: 13, margin: '0 0 4px', fontWeight: 700 } }, '继续这一步'),
-            h('div', { className: 'aiwb2-note' }, '点击即可把预置任务发送到左侧 AI 对话；涉及资源变更时仍会先展示计划并等待你确认。'),
-            h('div', { className: 'aiwb2-chips' }, presetPrompts.map((item) => h('button', {
-              key: item.id, type: 'button', className: 'aiwb2-chip', disabled: busy || !activeChat,
-              title: item.prompt, onClick: () => sendPresetPrompt(item)
-            }, item.label)))) : null,
           error ? h('div', { className: 'aiwb2-note' }, `最近一次操作异常：${error}`) : null),
         // —— L4 底部操作栏（左侧费用 + 右侧主操作）——
         h('div', { className: 'aiwb2-foot' },
           showFootCost
             ? h('div', { className: 'aiwb2-footcost' },
-                h('span', { className: 'lbl' }, '预计资源费用'),
-                h('div', { className: 'row' },
+                h('span', { className: 'lbl' }, v.solution?.published && !footQuote ? '费用' : '预计资源费用'),
+                v.solution?.published && !footQuote
+                  ? h('span', { style: { fontSize: 12, color: '#687381' } }, '尚未获取真实报价')
+                  : h('div', { className: 'row' },
                   h('span', { className: 'aiwb2-price' }, `¥${footQuote?.total || v.design?.price?.total || '—'}`),
                   h('small', { style: { fontSize: 11, color: '#696f7b' } }, footQuote?.unit || '元 / 1个月（模拟）'),
-                  v.conversation.stage === 'select'
+                  v.conversation.stage === 'select' && footQuote
                     ? h('button', { className: 'aiwb2-datalink', onClick: () => setModal({ kind: 'quoteDetail' }) }, '查看明细') : null))
             : h('span', { style: { fontSize: 11, color: '#9aa0ab' } }, v.conversation.stage === 'plan' ? '费用在资源选购中查看' : ''),
           mainBtn()),
@@ -1086,7 +1299,7 @@ function buildCSS() {
           ]
         },
           h('div', { className: 'aiwb2-warn' }, '本操作将按固定 RFS 模板提交部署（当前为模拟环境，不创建真实资源、不产生真实费用）。'),
-          Object.entries(v.config).map(([k, val]) => h('div', { className: 'aiwb2-mrow', key: k }, h('span', null, k), h('b', null, fmt[k] ? fmt[k](String(val)) : String(val)))),
+          Object.entries(v.config).map(([k, val]) => h('div', { className: 'aiwb2-mrow', key: k }, h('span', null, v.schema?.[k]?.label || k), h('b', null, String(val)))),
           h('div', { className: 'aiwb2-mrow' }, h('span', null, '预估费用'), h('b', { className: 'aiwb2-price' }, `¥${v.quote?.total || '—'} ${v.quote?.unit || ''}`))) : null,
         // —— 卸载确认弹窗（OP-05，双重确认）——
         modal?.kind === 'uninstall' ? h(UninstallModal, { ctx, api, v, onClose: () => setModal(null), onDone: refresh }) : null,
@@ -1094,15 +1307,20 @@ function buildCSS() {
         modal?.kind === 'resize' ? h(ResizeModal, { api, v, onClose: () => setModal(null), onDone: refresh }) : null,
         // —— 费用明细弹窗（底栏「查看明细」，修复原型残留的阶段跳转问题——直接展示，不跳转）——
         modal?.kind === 'quoteDetail' ? h(Modal, {
-          title: '资源费用明细（模拟估算）',
+          title: '资源费用明细',
           onClose: () => setModal(null),
           actions: [h('button', { className: 'aiwb2-btn', onClick: () => setModal(null) }, '关闭')]
         },
-          h('div', { className: 'aiwb2-warn' }, '以下为引擎模拟估算（非最终账单）；模型调用、超额流量等额外费用由应用侧计费。'),
-          ((v.quote?.status === 'valid' ? v.quote?.items : v.design?.price?.items) || []).map((it, i) =>
-            h('div', { className: 'aiwb2-mrow', key: i }, h('span', null, it.name), h('b', null, `¥${it.amount}`))),
+          h('div', { className: 'aiwb2-warn' }, v.solution?.published
+            ? '按当前模板与配置的真实询价；模型推理、超额流量等费用另计，金额不等于最终账单。'
+            : '以下为引擎模拟估算（非最终账单）；模型调用、超额流量等额外费用由应用侧计费。'),
+          v.solution?.published
+            ? (v.hostDeployment?.quote?.items || []).map((it, i) =>
+                h('div', { className: 'aiwb2-mrow', key: i }, h('span', null, it.address), h('b', null, it.monthly == null ? '未计价' : `¥${Number(it.monthly).toFixed(2)}`)))
+            : ((v.quote?.status === 'valid' ? v.quote?.items : v.design?.price?.items) || []).map((it, i) =>
+                h('div', { className: 'aiwb2-mrow', key: i }, h('span', null, it.name), h('b', null, `¥${it.amount}`))),
           h('div', { className: 'aiwb2-mrow' }, h('b', null, '合计'),
-            h('b', { style: { color: '#c7000b' } }, `¥${v.quote?.total || v.design?.price?.total || '—'} ${v.quote?.unit || ''}`))) : null);
+            h('b', { style: { color: '#c7000b' } }, `¥${footQuote?.total || v.quote?.total || v.design?.price?.total || '—'}`))) : null);
     }
 
     function UninstallModal({ ctx, api, v, onClose, onDone }) {
@@ -1336,6 +1554,11 @@ function buildCSS() {
               onClick: () => openPanel()
             }, h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, 'aria-hidden': 'true' },
               h('path', { d: 'M3 4h18v4H3zM3 10h10v10H3zM15 10h6v6h-6z' })), '工作台')));
+
+        // 当前会话的方案快捷问题置于 AI Shell 原生输入框上方，不在插件右栏重造聊天入口。
+        ctx.slots.inject('conversation.input.dock', () =>
+          ctx.slots.register({ name: 'conversation.input.dock', id: 'aiwb-solution-prompts', order: 40 },
+            ({ session }) => h(ComposerPromptDock, { ctx, sessionId: session?.id })));
 
         // —— 4. sidebar 方案实例入口（工作台留在对话右栏，避免脱离上下文打开空白页）——
         ctx.slots.inject('sidebar.panellist', () => {

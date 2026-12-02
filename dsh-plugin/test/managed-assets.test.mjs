@@ -3,7 +3,8 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createCatalog, readVerifiedTemplateFiles } from '../catalog.js';
+import { createCatalog, readVerifiedTemplateFiles } from './catalog-test-harness.mjs';
+import { testAttestation } from './catalog-test-harness.mjs';
 import { createCatalogAssetFetcher, importManagedTemplate, parseManagedTemplateUrl } from '../managed-assets.js';
 
 const bytes = Buffer.from('variable "eps" { type = string }\nresource "huaweicloud_vpc" "main" { name = "managed" }\noutput "id" { value = huaweicloud_vpc.main.id }');
@@ -15,7 +16,10 @@ test('managed publication retains parsing, immutable versioning, and deployment-
   const imported = await importManagedTemplate({ dir, name: 'main.tf', bytes });
   assert.deepEqual(await importManagedTemplate({ dir, name: 'main.tf', bytes }), imported);
   const catalog = createCatalog({ dir, fetcher() { throw new Error('managed content must never use network'); } });
-  await catalog.save({ ...draft, ...imported });
+  const saved = await catalog.save({ ...draft, ...imported });
+  await catalog.submitReview(draft.id, 'publisher');
+  await catalog.review(draft.id, 'approve', 'publisher');
+  await catalog.recordTest(draft.id, { revision: saved.revision, attestation: testAttestation(saved.revision, imported.checksum) }, 'publisher');
   await catalog.publish(draft.id, 'publisher');
   const release = await catalog.resolve(draft.id);
   assert.equal(release.plan.resources[0].address, 'huaweicloud_vpc.main');

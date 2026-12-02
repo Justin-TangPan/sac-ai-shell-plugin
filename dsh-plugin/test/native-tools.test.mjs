@@ -34,3 +34,27 @@ test('native read bridge uses DSH root executor without re-entering Agent view c
   assert.equal(input.calls[0].name, 'aishell__openapi_request');
   await assert.rejects(createNativeReadTool(async () => ({}))('aishell__openapi_request', { method: 'POST' }), /只允许.*GET/);
 });
+
+test('aishell__auth preserves a trusted domain id as non-sensitive metadata', () => {
+  const auth = nativeAuthProjects({
+    authenticated: true,
+    domain: { id: 'domain-test-0001', name: 'example' },
+    projects: [{ id: 'p1', name: 'cn-north-4', enabled: true }]
+  });
+  assert.equal(auth.domainId, 'domain-test-0001');
+  assert.deepEqual(auth.projects, [{ id: 'p1', name: 'cn-north-4', enabled: true }]);
+  assert.equal(nativeAuthProjects({ authenticated: true, projects: [{ id: 'p1', name: 'cn-north-4', enabled: true }] }).domainId, undefined);
+});
+
+test('native read bridge forwards custom request headers unchanged', async () => {
+  let input;
+  const read = createNativeReadTool(async (value) => {
+    input = value;
+    return { results: [{ result: { value: { structuredContent: { status: 200, body: { ok: true } } } } }] };
+  }, { makeId: () => 'test-call' });
+  await read('aishell__openapi_request', {
+    method: 'GET', url: 'https://example.test/read', headers: { 'X-Domain-Id': 'domain-test-0001' }
+  });
+  const args = JSON.parse(input.calls[0].arguments);
+  assert.deepEqual(args.headers, { 'X-Domain-Id': 'domain-test-0001' });
+});

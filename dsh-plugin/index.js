@@ -185,18 +185,18 @@ export function apply(ctx, config = {}) {
   };
   const precheckGateErrors = (c) => {
     const pc = readPrechecksDoc(c);
-    if (!pc) return [{ code: 'PRECHECKS_REQUIRED', message: '尚未执行真实预检（prechecks.json 缺失）：配额/可售/EPS/冲突状态未知。', advice: '在资源选购阶段执行 solution_workbench action=precheck（传入 plan 资源清单）后重新校验。' }];
+    if (!pc) return [{ code: 'PRECHECKS_REQUIRED', message: '尚未执行真实预检：配额/可售/企业项目/网络冲突状态未知。', advice: '在资源选购阶段运行「华为云只读预检」后重新校验。' }];
     if (String(pc.solution_id) !== String(c.release.id) || String(pc.release_version) !== String(c.release.version) || Number(pc.config_version) !== Number(c.configVersion || 1)) {
-      return [{ code: 'PRECHECKS_STALE', message: '预检证据与当前发布版本/配置不一致（配置已变更后须重检）。', advice: '参数变更后重新执行 action=precheck。' }];
+      return [{ code: 'PRECHECKS_STALE', message: '预检证据与当前发布版本/配置不一致（配置已变更后须重检）。', advice: '参数变更后重新执行只读预检。' }];
     }
     if (pc.plan_digest !== c.release.checksum || !Array.isArray(pc.items) || pc.items.length < 13
       || pc.all_known !== true || pc.all_pass !== true || pc.items.some((x) => x?.status !== 'pass')) {
-      return [{ code: 'PRECHECKS_INVALID', message: '预检证据摘要或完整性检查未通过；未知、失败或缺项均不可部署。', advice: '重新执行 action=precheck 并检查所有预检项。' }];
+      return [{ code: 'PRECHECKS_INVALID', message: '预检证据摘要或完整性检查未通过；未知、失败或缺项均不可部署。', advice: '重新执行只读预检并检查所有预检项。' }];
     }
     const unknownItems = (pc.items || []).filter((x) => x?.status === 'unknown').map((x) => x?.item);
     const failItems = (pc.items || []).filter((x) => x?.status === 'fail').map((x) => x?.item);
     const out = [];
-    if (unknownItems.length) out.push({ code: 'PRECHECKS_UNKNOWN', message: `存在 ${unknownItems.length} 项未知预检（${unknownItems.join('、')}）：未知即不可部署（红线）。`, advice: '修复凭据/通道（/wb credstatus）后重新执行 action=precheck。' });
+    if (unknownItems.length) out.push({ code: 'PRECHECKS_UNKNOWN', message: `存在 ${unknownItems.length} 项未知预检（${unknownItems.join('、')}）：未知即不可部署（红线）。`, advice: '修复凭据/通道后重新执行只读预检。' });
     if (failItems.length) out.push({ code: 'PRECHECKS_FAIL', message: `存在 ${failItems.length} 项未通过预检（${failItems.join('、')}）。`, advice: '按各项 reason/advice 调整配置或提交配额工单，随后重新预检。' });
     return out;
   };
@@ -209,14 +209,16 @@ export function apply(ctx, config = {}) {
     if (credentialsDisabled) throw new Error('当前独立开发环境未启用华为云凭据，无法执行真实预检。');
     const workspace = path.resolve(deploymentsRoot, String(session.id), 'config-' + Number(session.configVersion || 1));
     const derived = await deriveTerraformPrecheckPlan({ workspace, release: session.release, config: session.config });
-    let authProjectsPromise;
+    let authResultPromise;
+    const resolveAuth = () => {
+      if (!authResultPromise) authResultPromise = nativeReadTool('aishell__auth', {});
+      return authResultPromise;
+    };
     const nativeCloud = createCloudApi({
       getCredentials: resolveHuaweiCreds, region: derived.region,
-      nativeProjects: async () => {
-        if (!authProjectsPromise) authProjectsPromise = nativeReadTool('aishell__auth', {}).then((auth) => auth.projects);
-        return authProjectsPromise;
-      },
-      nativeRequest: ({ method, url }) => nativeReadTool('aishell__openapi_request', { method, url })
+      nativeProjects: async () => (await resolveAuth()).projects,
+      nativeDomainId: async () => (await resolveAuth()).domainId || null,
+      nativeRequest: ({ method, url, headers }) => nativeReadTool('aishell__openapi_request', { method, url, headers })
     });
     const r = await nativeCloud.runPrechecks({ region: derived.region, plan: derived.plan, epsAcknowledged });
     if (derived.unknown.length) {
@@ -476,7 +478,7 @@ export function apply(ctx, config = {}) {
       q: { type: 'string', description: 'sessions：按名称搜索' },
       redeployFrom: { type: 'string', description: 'new_session：复用某历史会话配置再次部署（报价与任务不继承）' },
       plan: { type: 'object', additionalProperties: true, description: '兼容字段；固定方案预检忽略模型传入值，只从已验摘要 Terraform 工作区提取资源清单。' },
-      epsAcknowledged: { type: 'boolean', description: 'precheck：模板无 EPS 变量且客户显式确认使用默认企业项目时传 true（证据中记录声明）' }
+      epsAcknowledged: { type: 'boolean', description: 'precheck：模板可含 enterprise_project_id 变量，但仅当发布参数通道没有暴露该变量、Terraform 默认值为 null 且客户明确接受账号默认项目时才传 true；此值只记录声明，不代表 EPS 项目 ID/权限已核验。' }
     },
     output: OUT,
     async execute(args, execution) {
@@ -515,10 +517,10 @@ export function apply(ctx, config = {}) {
           const failed = result.failItems.join('、') || '无';
           return wrap({ ok: true, ...result, unknown, failed,
             summary: result.allPass
-              ? `真实预检 ${result.items.length} 项全部通过；证据已写入 prechecks.json（绑定 config-${session.configVersion}）。执行 action=validate 刷新校验。`
+              ? `真实预检 ${result.items.length} 项全部通过；结果已同步到当前配置，可直接进入下一步。`
               : result.allKnown
-                ? `预检存在未通过项（${failed}）；证据已写入 prechecks.json。按各项 reason/advice 调整后重跑。`
-              : `预检存在未知项（${unknown}）——未知即不可部署（红线）。证据已写入 prechecks.json；检查凭据/通道（/wb credstatus）后重跑。` });
+                ? `预检存在未通过项（${failed}）；请按各项提示调整后重新预检。`
+              : `预检存在未知项（${unknown}）——未知即不可部署。请检查凭据/通道后重新预检。` });
         } catch (error) {
           return wrap(fail('PRECHECK_FAILED', error.message));
         }

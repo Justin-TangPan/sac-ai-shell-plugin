@@ -9,8 +9,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const cwd = fileURLToPath(new URL('..', import.meta.url));
-const editor = 'test-editor-role-token-0001';
-const publisher = 'test-publisher-role-token-0001';
+const admin = 'test-admin-password-0001';
 const template = JSON.stringify({ resource: { huaweicloud_vpc: { base: { name: 'lab', cidr: '10.0.0.0/16' } } } });
 const draft = {
   id: 'web-vpc', version: '1.2.3', name: 'Web VPC', app: 'VPC', description: 'Published VPC',
@@ -20,20 +19,23 @@ const draft = {
 };
 const query = 'solution_id=web-vpc&version=1.2.3';
 
-function environment(dir, web) {
-  const env = { ...process.env, SAC_ADMIN_PORT: '0', SAC_CATALOG_DIR: dir, SAC_EDITOR_TOKEN: editor, SAC_PUBLISHER_TOKEN: publisher };
+function environment(dir, web, password = admin) {
+  const env = { ...process.env, SAC_ADMIN_PORT: '0', SAC_CATALOG_DIR: dir, SAC_ADMIN_PASSWORD: password };
+  if (password == null) delete env.SAC_ADMIN_PASSWORD;
   if (web) env.SAC_WORKBENCH_WEB_URL = web;
   else delete env.SAC_WORKBENCH_WEB_URL;
   return env;
 }
 
-async function startAdmin(t, web) {
+async function startAdmin(t, web, password) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'sac-admin-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const fixture = 'globalThis.fetch = async () => new Response(' + JSON.stringify(template) + '); await import("./admin.js");';
   const child = spawn(process.execPath, ['--input-type=module', '-e', fixture], {
-    cwd, env: environment(dir, web), stdio: ['ignore', 'pipe', 'pipe']
+    cwd, env: environment(dir, web, password), stdio: ['ignore', 'pipe', 'pipe']
   });
+  let errors = '';
+  child.stderr.on('data', (chunk) => { errors += chunk; });
   t.after(async () => {
     if (child.exitCode !== null || child.signalCode !== null) return;
     const closed = once(child, 'close');
@@ -52,50 +54,41 @@ async function startAdmin(t, web) {
       if (match) resolve(match[0]);
     });
   });
-  return (action, token, body) => fetch(origin + '/api/' + action, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: {
-      ...(token ? { Authorization: 'Bearer ' + token } : {}),
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
-    },
-    body: body === undefined ? undefined : JSON.stringify(body)
-  });
+  return async (action, token, body) => {
+    try { return await fetch(origin + '/api/' + action, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {
+        ...(token ? { Authorization: 'Basic ' + Buffer.from('admin:' + token).toString('base64') } : {}),
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
+      },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    }); } catch (error) { throw new Error(`${action} request failed (server exit ${child.exitCode}): ${errors}`, { cause: error }); }
+  };
 }
 
-test('published operator rows return configured Web and desktop links and honor role and offline checks', { timeout: 8000 }, async (t) => {
+test('operator publishing remains blocked until an isolated test attestation exists', { timeout: 8000 }, async (t) => {
   const request = await startAdmin(t, 'https://workbench.example.test');
   assert.equal((await request('catalog')).status, 401);
-  assert.equal((await request('save', editor, draft)).status, 200);
-  const drafts = await (await request('catalog', editor)).json();
+  assert.equal((await request('save', admin, draft)).status, 200);
+  const drafts = await (await request('catalog', admin)).json();
   assert.equal(drafts.rows[0].entryLinks, null);
-  assert.equal((await request('publish', editor, { id: draft.id })).status, 403);
-  const response = await request('publish', publisher, { id: draft.id });
-  const published = await response.json();
-  assert.equal(response.status, 200, published.error);
-  const expectedLinks = {
-    web: 'https://workbench.example.test/deploy?' + query,
-    desktop: 'aishell://workbench?' + query,
-    canPreviewWeb: true
-  };
-  assert.deepEqual(published.entryLinks, expectedLinks);
-  const listed = await (await request('catalog', editor)).json();
-  assert.deepEqual(listed.rows[0].entryLinks, expectedLinks);
-  const offline = await (await request('offline', publisher, { id: draft.id })).json();
-  assert.equal(offline.entryLinks, null);
-  assert.equal((await (await request('catalog', editor)).json()).rows[0].entryLinks, null);
+  assert.equal((await request('submit-review', admin, { id: draft.id })).status, 200);
+  assert.equal((await request('review', admin, { id: draft.id, decision: 'approve' })).status, 200);
+  assert.equal((await request('publish', 'wrong-token', { id: draft.id })).status, 401);
+  assert.equal((await request('publish', admin, { id: draft.id, skipTest: true })).status, 400);
+  assert.equal((await request('record-test', admin, { id: draft.id, revision: 1, result: 'pass' })).status, 501);
+  const listed = await (await request('catalog', admin)).json();
+  assert.equal(listed.rows[0].entryLinks, null);
 });
 
-test('entry links fall back to the relative Web route when no operator origin is configured', { timeout: 8000 }, async (t) => {
+test('relative customer entry stays unavailable while draft test is blocked', { timeout: 8000 }, async (t) => {
   const request = await startAdmin(t);
-  assert.equal((await request('save', editor, draft)).status, 200);
-  const response = await request('publish', publisher, { id: draft.id });
-  const published = await response.json();
-  assert.equal(response.status, 200, published.error);
-  assert.deepEqual(published.entryLinks, {
-    web: '/deploy?' + query,
-    desktop: 'aishell://workbench?' + query,
-    canPreviewWeb: false
-  });
+  assert.equal((await request('save', admin, draft)).status, 200);
+  assert.equal((await request('submit-review', admin, { id: draft.id })).status, 200);
+  assert.equal((await request('review', admin, { id: draft.id, decision: 'approve' })).status, 200);
+  assert.equal((await request('publish', admin, { id: draft.id })).status, 400);
+  const listed = await (await request('catalog', admin)).json();
+  assert.equal(listed.rows[0].entryLinks, null);
 });
 
 test('operator rejects a cleartext remote or credential-bearing Web URL', () => {
@@ -107,4 +100,84 @@ test('operator rejects a cleartext remote or credential-bearing Web URL', () => 
     assert.match(child.stderr, /SAC_WORKBENCH_WEB_URL/);
     assert.doesNotMatch(child.stderr, /placeholder/);
   }
+});
+
+test('admin startup fails without SAC_ADMIN_PASSWORD', () => {
+  const child = spawnSync(process.execPath, ['admin.js'], {
+    cwd, env: environment(os.tmpdir(), undefined, null), encoding: 'utf8', timeout: 5000
+  });
+  assert.equal(child.status, 1);
+  assert.match(child.stderr, /SAC_ADMIN_PASSWORD/);
+});
+
+test('admin startup rejects a password shorter than 16 characters', () => {
+  const child = spawnSync(process.execPath, ['admin.js'], {
+    cwd, env: environment(os.tmpdir(), undefined, 'short'), encoding: 'utf8', timeout: 5000
+  });
+  assert.equal(child.status, 1);
+  assert.match(child.stderr, /16 个字符/);
+});
+
+test('admin startup accepts a 16-character password and authorizes the catalog API', { timeout: 8000 }, async (t) => {
+  const password = '0123456789abcdef';
+  const request = await startAdmin(t, undefined, password);
+  assert.equal((await request('catalog')).status, 401);
+  assert.equal((await request('catalog', password)).status, 200);
+});
+
+test('admin password authorizes all backend workflows without role or solution scopes', { timeout: 8000 }, async (t) => {
+  const request = await startAdmin(t);
+  assert.equal((await request('catalog')).status, 401);
+  const saved = await request('save', admin, draft);
+  assert.equal(saved.status, 200);
+  assert.equal((await request('save', admin, { ...draft, id: 'other-solution' })).status, 200);
+  const catalog = await (await request('catalog', admin)).json();
+  assert.equal(catalog.role, undefined);
+  assert.deepEqual(catalog.rows.map((row) => row.id).sort(), ['other-solution', 'web-vpc']);
+  const revision = catalog.rows.find((row) => row.id === draft.id).revision;
+  assert.equal((await request('validate', admin, draft)).status, 200);
+  assert.equal((await request('submit-review', admin, { id: draft.id })).status, 200);
+  assert.equal((await request('review', admin, { id: draft.id, decision: 'approve' })).status, 200);
+  const snap = await request('preview-draft', admin, { id: draft.id });
+  assert.equal(snap.status, 200);
+  assert.equal((await snap.json()).revision, revision);
+  assert.equal((await request('record-test', admin, { id: draft.id, revision, result: 'pass' })).status, 501);
+  const published = await request('publish', admin, { id: draft.id, skipTest: true });
+  assert.equal(published.status, 400);
+  const adminCatalog = await (await request('catalog', admin)).json();
+  assert.equal(adminCatalog.rows.find((row) => row.id === draft.id).activeVersion, null);
+  const audit = adminCatalog.rows.find((row) => row.id === draft.id).audit;
+  assert.ok(audit.length > 0);
+  assert.ok(audit.every((entry) => entry.operator === 'admin'));
+  assert.equal((await request('offline', admin, { id: draft.id })).status, 400);
+  assert.equal((await request('rollback', admin, { id: draft.id, version: '1.2.3' })).status, 400);
+});
+
+test('SR-07 admin save carries a revision and surfaces optimistic lock conflicts', { timeout: 8000 }, async (t) => {
+  const request = await startAdmin(t, null);
+  assert.equal((await request('save', admin, { ...draft, revision: 0 })).status, 200);
+  const catalog = await (await request('catalog', admin)).json();
+  assert.equal(catalog.rows[0].revision, 1);
+  const stale = await request('save', admin, { ...draft, revision: 0 });
+  assert.equal(stale.status, 400);
+  assert.match((await stale.json()).error, /并发冲突/);
+});
+
+test('SR-03 admin endpoints allow metadata preview but reject manual pass and block publish', { timeout: 8000 }, async (t) => {
+  const request = await startAdmin(t, null);
+  assert.equal((await request('save', admin, draft)).status, 200);
+  let rows = await (await request('catalog', admin)).json();
+  const revision = rows.rows[0].revision;
+  assert.equal((await request('submit-review', admin, { id: draft.id })).status, 200);
+  assert.equal((await request('review', admin, { id: draft.id, decision: 'approve' })).status, 200);
+  const initialBlocked = await request('publish', admin, { id: draft.id });
+  assert.equal(initialBlocked.status, 400);
+  assert.match((await initialBlocked.json()).error, /隔离客户预览测试/);
+  const snap = await request('preview-draft', admin, { id: draft.id });
+  assert.equal(snap.status, 200);
+  assert.equal((await snap.json()).revision, revision);
+  assert.equal((await request('record-test', admin, { id: draft.id, revision, result: 'pass' })).status, 501);
+  const blocked = await request('publish', admin, { id: draft.id });
+  assert.equal(blocked.status, 400);
+  assert.match((await blocked.json()).error, /隔离客户预览测试/);
 });

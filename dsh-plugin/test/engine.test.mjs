@@ -15,8 +15,13 @@ function fresh(stepMs = 15) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function untilTaskStops(engine, sessionId) {
-  const deadline = Date.now() + 2000;
-  while (engine.session({ sessionId }).payload.view.task?.status === 'running' && Date.now() < deadline) await sleep(15);
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const status = engine.session({ sessionId }).payload.view.task?.status;
+    if (status && status !== 'running') return;
+    await sleep(15);
+  }
+  assert.fail(`task did not stop within 5s: ${sessionId}`);
 }
 
 test('固定资产加载与初始会话：schema 白名单、默认配置、方案信息', async () => {
@@ -106,7 +111,7 @@ test('未确认不能部署；确认后任务创建成功并推进到交付（PR
   assert.equal(r.ok, false);
   assert.equal(r.error.code, 'DUPLICATE_TASK');
   // 等待推进完成（5 步 × 10ms + 余量）
-  await sleep(160);
+  await untilTaskStops(e, sid);
   const v = e.session({ sessionId: sid }).payload.view;
   assert.equal(v.task.status, 'succeeded');
   assert.equal(v.task.currentStep, RFS_STEPS.length);
@@ -121,7 +126,7 @@ test('超时故障：自动诊断 → 授权重试成功；期间不可重复提
   e.deploy({ sessionId: sid, confirm: true });
   const arm = e.armFault({ sessionId: sid, kind: 'timeout' });
   assert.ok(arm.ok);
-  await sleep(120);
+  await untilTaskStops(e, sid);
   let v = e.session({ sessionId: sid }).payload.view;
   assert.equal(v.task.status, 'failed');
   assert.equal(v.task.failCode, 'REQUEST_TIMEOUT');
@@ -148,7 +153,7 @@ test('VPC 冲突故障：不可自动重试，引导工单（PRD §6.2）', asyn
   await e.quote({ sessionId: sid });
   e.deploy({ sessionId: sid, confirm: true });
   e.armFault({ sessionId: sid, kind: 'vpc' });
-  await sleep(80);
+  await untilTaskStops(e, sid);
   const v = e.session({ sessionId: sid }).payload.view;
   assert.equal(v.task.status, 'failed');
   assert.equal(v.task.failCode, 'DEMO_VPC_CONFLICT');
@@ -166,13 +171,13 @@ test('删除会话不删除实例；实例独立查询与卸载（PRD §3.3/§7/
   e.renameSession({ sessionId: sid, name: '演示会话A' });
   await e.quote({ sessionId: sid });
   e.deploy({ sessionId: sid, confirm: true });
-  await sleep(160);
+  await untilTaskStops(e, sid);
   const v = e.session({ sessionId: sid }).payload.view;
   const iid = v.instance.id;
-  // 删除会话
-  const del = e.deleteSession({ sessionId: sid });
-  assert.ok(del.ok);
-  assert.ok(del.payload.instancePreserved, '删除返回必须说明实例保留');
+  // 已部署会话须保留管理入口
+  const protectedDelete = e.deleteSession({ sessionId: sid });
+  assert.equal(protectedDelete.ok, false);
+  assert.equal(protectedDelete.error.code, 'SESSION_PROTECTED');
   // 实例仍可查询
   const g = e.instance({ id: iid });
   assert.ok(g.ok && g.payload.instance.state === 'running');
@@ -190,10 +195,29 @@ test('删除会话不删除实例；实例独立查询与卸载（PRD §3.3/§7/
   assert.equal(g2.payload.instance.state, 'uninstalled');
   assert.equal(g2.payload.instance.accessUrl, null, '已卸载不再提供访问地址');
   assert.equal(g2.payload.instance.resources.every((x) => x.state === '已释放'), true);
+  const del = e.deleteSession({ sessionId: sid });
+  assert.ok(del.ok, '已卸载后允许删除对话');
+  assert.ok(del.payload.instancePreserved, '删除返回必须说明实例保留');
+  assert.equal(e.instance({ id: iid }).payload.instance.state, 'uninstalled');
   // 重复卸载被拒
   r = e.uninstall({ id: iid, agree: true, confirm: true });
   assert.equal(r.ok, false);
   assert.equal(r.error.code, 'ALREADY_UNINSTALLED');
+});
+
+test('V3 C-04：部署中与失败会话不可删除，未部署会话可删除', async () => {
+  const e = fresh(12);
+  const empty = e.overview({}).payload.sessionId;
+  assert.ok(e.deleteSession({ sessionId: empty }).ok);
+  const sid = e.newSession({}).payload.sessionId;
+  await e.quote({ sessionId: sid });
+  assert.ok(e.deploy({ sessionId: sid, confirm: true }).ok);
+  assert.equal(e.deleteSession({ sessionId: sid }).error.code, 'SESSION_PROTECTED');
+  assert.ok(e.armFault({ sessionId: sid, kind: 'vpc' }).ok);
+  await untilTaskStops(e, sid);
+  assert.equal(e.session({ sessionId: sid }).payload.view.task.status, 'failed');
+  assert.equal(e.deleteSession({ sessionId: sid }).error.code, 'SESSION_PROTECTED');
+  assert.ok(e.archiveSession({ sessionId: sid, archived: true }).ok);
 });
 
 test('再次部署：复用配置但报价/任务不继承（PRD §3.1）', async () => {
@@ -202,7 +226,7 @@ test('再次部署：复用配置但报价/任务不继承（PRD §3.1）', asyn
   e.updateConfig({ sessionId: sid, key: 'spec', value: '4核8GB' });
   await e.quote({ sessionId: sid });
   e.deploy({ sessionId: sid, confirm: true });
-  await sleep(160);
+  await untilTaskStops(e, sid);
   const r = e.newSession({ redeployFrom: sid });
   assert.ok(r.ok);
   const v = r.payload.view;
@@ -215,9 +239,9 @@ test('再次部署：复用配置但报价/任务不继承（PRD §3.1）', asyn
 test('会话切换不串数据：各会话配置独立（PRD §9.2-7）', async () => {
   const e = fresh();
   const a = e.overview({}).payload.sessionId;
+  e.updateConfig({ sessionId: a, key: 'spec', value: '8核16GB' }); // 将会话 A 标记为已使用，避免 newSession 复用草稿
   const b = e.newSession({}).payload.sessionId;
   assert.notEqual(a, b);
-  e.updateConfig({ sessionId: a, key: 'spec', value: '8核16GB' });
   e.updateConfig({ sessionId: b, key: 'region', value: '华南-广州' });
   const va = e.session({ sessionId: a }).payload.view;
   const vb = e.session({ sessionId: b }).payload.view;
@@ -240,7 +264,7 @@ test('状态持久化与 Host 重启恢复：running 任务续跑（PRD §3.5）
   assert.ok(e2.load());
   const n = e2.resumeRunning();
   assert.ok(n >= 1, '重启后恢复 running 任务');
-  await sleep(140);
+  await untilTaskStops(e2, sid);
   const v = e2.session({ sessionId: sid }).payload.view;
   assert.equal(v.task.status, 'succeeded');
   assert.ok(v.instance);
@@ -257,20 +281,34 @@ test('报价有效期：过期后失效（PRD §3.2）', async () => {
 
 test('会话上限与会话管理（归档/搜索/重命名）（PRD §3.1）', async () => {
   const e = createEngine({ dataFile: null, stepMs: 10, sessionLimit: 3 });
-  e.overview({});
-  e.newSession({});
-  e.newSession({});
-  const r = e.newSession({});
-  assert.equal(r.ok, false);
-  assert.equal(r.error.code, 'SESSION_LIMIT');
-  // 归档一条后可再建
-  const first = e.sessions({}).payload.sessions[0].id;
-  assert.ok(e.archiveSession({ sessionId: first, archived: true }).ok);
-  assert.ok(e.newSession({}).ok);
-  // 搜索与重命名
-  assert.ok(e.renameSession({ sessionId: first, name: '我的归档会话' }).ok);
+  // 三条“已使用”会话占满上限（草稿不计入上限、会被复用）
+  const used = [];
+  for (let i = 0; i < 3; i++) {
+    const r = e.newSession({});
+    assert.ok(r.ok);
+    used.push(r.payload.sessionId);
+    assert.ok(e.renameSession({ sessionId: r.payload.sessionId, name: `会话${i}` }).ok);
+  }
+  assert.equal(e.newSession({}).error.code, 'SESSION_LIMIT');
+  // 归档一条后可再建；新会话是草稿、不计入上限，且可被复用
+  const archived = used[0];
+  assert.ok(e.archiveSession({ sessionId: archived, archived: true }).ok);
+  const freshSession = e.newSession({});
+  assert.ok(freshSession.ok);
+  const draftId = freshSession.payload.sessionId;
+  assert.equal(e.session({ sessionId: draftId }).payload.view.conversation.draft, true);
+  const reused = e.newSession({});
+  assert.equal(reused.payload.reused, true);
+  assert.equal(reused.payload.sessionId, draftId);
+  // 草稿被标记使用后再建即触发上限
+  e.updateConfig({ sessionId: draftId, key: 'region', value: '华南-广州' });
+  assert.equal(e.newSession({}).error.code, 'SESSION_LIMIT');
+  // 归档会话的搜索与重命名
+  assert.ok(e.renameSession({ sessionId: archived, name: '我的归档会话' }).ok);
   assert.equal(e.sessions({ q: '归档' }).payload.sessions.filter((s) => !s.archived).length, 0);
   assert.ok(e.sessions({ archived: true, q: '归档' }).payload.sessions.length >= 1);
+  assert.ok(e.renameSession({ sessionId: archived, name: '会'.repeat(60) }).ok);
+  assert.equal(e.renameSession({ sessionId: archived, name: '会'.repeat(61) }).error.code, 'NAME_TOO_LONG');
 });
 
 test('实例列表初始为空（不预置示例实例）', async () => {
@@ -310,7 +348,7 @@ test('五阶段：部署成功自动进入 use；ops/use 有守卫（DP-03/PRD �
   const sid = e.entry({ solutionId: 'sol-dsh' }).payload.sessionId;
   await e.quote({ sessionId: sid });
   e.deploy({ sessionId: sid, confirm: true });
-  await sleep(160);
+  await untilTaskStops(e, sid);
   let v = e.session({ sessionId: sid }).payload.view;
   assert.equal(v.conversation.stage, 'use', '部署成功后自动进入应用使用');
   assert.equal(v.task.status, 'succeeded');
@@ -365,7 +403,7 @@ test('V2.6 埋点：全流程事件挂钩 + config_version + 业务状态去重�
   await e.quote({ sessionId: sid });
   e.validate({ sessionId: sid });
   e.deploy({ sessionId: sid, confirm: true });
-  await sleep(160);
+  await untilTaskStops(e, sid);
   const names = new Set(seen.map((x) => x.name));
   for (const expected of ['session_created', 'workspace_enter', 'session_restore_result', 'config_update_result', 'quote_result', 'quota_result', 'deploy_authorization_result', 'deploy_submit_result', 'deploy_task_status', 'delivery_ready_result']) {
     assert.ok(names.has(expected), `缺少事件 ${expected}`);
@@ -411,7 +449,7 @@ test('V0.4：启停/重启（OP-05）：守卫 + 状态流转 + 恢复访问地�
   const sid = e.overview({}).payload.sessionId;
   await e.quote({ sessionId: sid });
   e.deploy({ sessionId: sid, confirm: true });
-  await sleep(160);
+  await untilTaskStops(e, sid);
   const v = e.session({ sessionId: sid }).payload.view;
   const iid = v.instance.id;
   // 未确认被拒
@@ -440,7 +478,7 @@ test('V0.4：费用查询（OP-06）与我的解决方案筛选（IN-03）', asy
   const sid = e.overview({}).payload.sessionId;
   await e.quote({ sessionId: sid });
   e.deploy({ sessionId: sid, confirm: true, enterpriseProjectId: 'eps-test-001' });
-  await sleep(160);
+  await untilTaskStops(e, sid);
   const v = e.session({ sessionId: sid }).payload.view;
   const iid = v.instance.id;
   // 费用口径
@@ -525,7 +563,7 @@ test('资源扩容：仅升配 + 双确认 + 白名单 + 实例规格更新（OP
   const sid = e.overview({}).payload.sessionId;
   await e.quote({ sessionId: sid });
   e.deploy({ sessionId: sid, confirm: true });
-  await sleep(160);
+  await untilTaskStops(e, sid);
   // 同规格/降配被拒
   let r = e.resize({ sessionId: sid, spec: '2核4GB', agree: true, confirm: true });
   assert.equal(r.ok, false);
@@ -608,7 +646,7 @@ test('客户选定方案 → 报价（design 指纹）→ 部署 → 实例资�
   await e.quote({ sessionId: sid });
   r = e.deploy({ sessionId: sid, confirm: true });
   assert.ok(r.ok);
-  await sleep(250); // 动态步骤数（5+1）× 10ms + 余量
+  await untilTaskStops(e, sid);
   const v = e.session({ sessionId: sid }).payload.view;
   assert.equal(v.task.status, 'succeeded');
   assert.equal(v.instance.region, DESIGN_OK.region, '实例区域=方案区域');
@@ -639,4 +677,213 @@ test('OBS 恢复：hydrateInstances 灌回索引行，本地已有时不覆盖',
   assert.equal(rows.length, 2);
   assert.equal(rows.find((x) => x.instanceId === 'INS-0001').name, 'Hermes · 生产');
   assert.equal(rows.find((x) => x.instanceId === 'INS-0002').simulated, false, '恢复实例在 mine 中为真实性质');
+});
+
+// ============ SR-13 / SR-12 / SR-15 冲刺闭环回归 ============
+
+test('SR-13 C-02：新会话为草稿，未使用草稿被复用且不重置配置', () => {
+  const e = fresh();
+  const a = e.overview({}).payload.sessionId;
+  const v = e.session({ sessionId: a }).payload.view;
+  assert.equal(v.conversation.draft, true, '新会话默认草稿');
+  const r = e.newSession({});
+  assert.ok(r.ok);
+  assert.equal(r.payload.reused, true, '同方案未使用草稿被复用');
+  assert.equal(r.payload.sessionId, a);
+  assert.equal(r.payload.view.conversation.draft, true);
+  assert.deepEqual(r.payload.view.config, v.config, '复用草稿不重置配置');
+  // 标记使用后不再被复用，新建一条草稿
+  e.updateConfig({ sessionId: a, key: 'spec', value: '4核8GB' });
+  const r2 = e.newSession({});
+  assert.ok(r2.ok);
+  assert.equal(r2.payload.reused, undefined);
+  assert.notEqual(r2.payload.sessionId, a);
+  assert.equal(e.session({ sessionId: r2.payload.sessionId }).payload.view.conversation.draft, true);
+});
+
+test('SR-13 C-05：markUsed 仅在真实变化/重命名/询价后置为非草稿', async () => {
+  const e = fresh();
+  const sid = e.overview({}).payload.sessionId;
+  // 相同值不触发
+  e.updateConfig({ sessionId: sid, key: 'spec', value: '2核4GB' });
+  assert.equal(e.session({ sessionId: sid }).payload.view.conversation.draft, true, '未变化的配置不标记使用');
+  // 真正变化触发
+  e.updateConfig({ sessionId: sid, key: 'spec', value: '4核8GB' });
+  assert.equal(e.session({ sessionId: sid }).payload.view.conversation.draft, false, '配置变化后非草稿');
+  // 重命名触发
+  const sid2 = e.newSession({}).payload.sessionId;
+  assert.equal(e.session({ sessionId: sid2 }).payload.view.conversation.draft, true);
+  assert.ok(e.renameSession({ sessionId: sid2, name: '重命名会话' }).ok);
+  assert.equal(e.session({ sessionId: sid2 }).payload.view.conversation.draft, false, '重命名后非草稿');
+  // 询价写入报价触发
+  const sid3 = e.newSession({}).payload.sessionId;
+  assert.equal(e.session({ sessionId: sid3 }).payload.view.conversation.draft, true);
+  await e.quote({ sessionId: sid3 });
+  assert.equal(e.session({ sessionId: sid3 }).payload.view.conversation.draft, false, '询价写入报价后非草稿');
+});
+
+test('SR-13 C-05：sessions 计数口径——active 为非草稿未归档', () => {
+  const e = fresh();
+  e.overview({});
+  const again = e.newSession({});
+  assert.equal(again.payload.reused, true);
+  assert.equal(e.sessions({}).payload.counts.sessions, 1);
+  assert.equal(e.sessions({}).payload.counts.active, 0, '草稿不计入 active');
+  const sid = again.payload.sessionId;
+  e.updateConfig({ sessionId: sid, key: 'region', value: '华南-广州' });
+  assert.equal(e.sessions({}).payload.counts.active, 1);
+  assert.ok(e.archiveSession({ sessionId: sid, archived: true }).ok);
+  assert.equal(e.sessions({}).payload.counts.active, 0, '归档后不计入 active');
+});
+
+test('SR-13：load 回填历史会话 draft=false（历史会话视为已使用）', () => {
+  const file = path.join(tmpDir, 'draft-backfill.json');
+  const e1 = createEngine({ dataFile: file, stepMs: 10 });
+  e1.load();
+  const sid = e1.overview({}).payload.sessionId;
+  assert.equal(e1.session({ sessionId: sid }).payload.view.conversation.draft, true);
+  e1.persist();
+  // 模拟历史版本数据：移除 draft 字段
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const c of doc.conversations) delete c.draft;
+  fs.writeFileSync(file, JSON.stringify(doc));
+  const e2 = createEngine({ dataFile: file, stepMs: 10 });
+  assert.ok(e2.load());
+  assert.equal(e2.session({ sessionId: sid }).payload.view.conversation.draft, false, '历史会话回填为非草稿');
+});
+
+test('SR-12 C-11：consent 授权绑定——失效拒部署、合法写入任务与事件', async () => {
+  const file = path.join(tmpDir, 'consent.json');
+  const seen = [];
+  const e = createEngine({
+    dataFile: file, stepMs: 12, quoteTtlMin: 30, sessionLimit: 100,
+    onEvent: ({ name, extra }) => seen.push({ name, extra })
+  });
+  e.load();
+  const ov = e.overview({});
+  const sid = ov.payload.sessionId;
+  const schema = ov.payload.schema;
+  await e.quote({ sessionId: sid });
+  const v = e.session({ sessionId: sid }).payload.view;
+  const quoteId = v.quote.id;
+  const version = v.conversation.configVersion;
+  const paramsHash = Object.keys(schema).sort().map((k) => `${k}=${v.config[k]}`).join('|');
+
+  // confirm 前置仍先生效
+  let r = e.deploy({ sessionId: sid, confirm: false, consent: { quoteId, paramsHash, version } });
+  assert.equal(r.error.code, 'CONFIRM_REQUIRED');
+  // 任何一项不一致 → CONSENT_MISMATCH
+  r = e.deploy({ sessionId: sid, confirm: true, consent: { quoteId: 'q-wrong', paramsHash, version } });
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, 'CONSENT_MISMATCH');
+  assert.match(r.error.message, /确认已失效/);
+  r = e.deploy({ sessionId: sid, confirm: true, consent: { quoteId, paramsHash: 'bad-hash', version } });
+  assert.equal(r.error.code, 'CONSENT_MISMATCH');
+  r = e.deploy({ sessionId: sid, confirm: true, consent: { quoteId, paramsHash, version: version + 1 } });
+  assert.equal(r.error.code, 'CONSENT_MISMATCH');
+
+  // 合法 consent → 部署成功，事件与任务带摘要
+  r = e.deploy({ sessionId: sid, confirm: true, consent: { quoteId, paramsHash, version } });
+  assert.ok(r.ok);
+  assert.equal(r.payload.view.task.status, 'running');
+  const auth = seen.find((x) => x.name === 'deploy_authorization_result');
+  assert.equal(auth.extra.consent_quote_id, quoteId);
+  assert.equal(auth.extra.consent_params_hash, paramsHash);
+  assert.equal(auth.extra.consent_version, version);
+  e.persist();
+  await untilTaskStops(e, sid);
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const task = doc.tasks.find((t) => t.conversationId === sid);
+  assert.deepEqual(task.consent, { quoteId, paramsHash, version });
+});
+
+test('SR-15 C-09：迟到报价回归——询价在途改配置后报价失效', async () => {
+  let releaseGate;
+  const gate = new Promise((resolve) => { releaseGate = resolve; });
+  const e = createEngine({
+    dataFile: null, mode: 'real',
+    adapters: {
+      bssQuote: async () => { await gate; return { ok: true, total: 99.5, currency: 'CNY', items: [{ name: 'Flexus 2核4GB', amount: 50 }] }; },
+      validate: () => ({ errors: [] })
+    }
+  });
+  e.load();
+  const sid = e.overview({}).payload.sessionId;
+  const pending = e.quote({ sessionId: sid }); // 不 await：报价在途
+  const up = e.updateConfig({ sessionId: sid, key: 'spec', value: '4核8GB' });
+  assert.ok(up.ok);
+  releaseGate();
+  const r = await pending;
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, 'QUOTE_STALE');
+  const v = e.session({ sessionId: sid }).payload.view;
+  assert.equal(v.quote, null, '迟到报价不得写入为当前报价');
+  assert.equal(v.config.spec, '4核8GB');
+  // 配置稳定后重新询价成功
+  const again = await e.quote({ sessionId: sid });
+  assert.ok(again.ok);
+  assert.equal(again.payload.view.quote.real, true);
+  assert.equal(again.payload.view.quote.total, '99.5');
+});
+
+// ============ SR-09 / SR-10 / SR-11：配置驱动交付 ============
+
+test('SR-09：发布方案带 delivery.nodeMapping 时，交付节点由配置驱动（stepsOf）', () => {
+  const delivery = {
+    nodeMapping: [
+      { node: '创建VPC', resource: '网络 / 安全组' },
+      { node: '创建ECS', resource: '弹性云服务器 x2' },
+      { node: '配置EIP', resource: '公网访问入口' }
+    ],
+    healthCheck: { enabled: true, type: 'http', urlTemplate: 'https://app.example/health' },
+    capability: { monitor: false, logs: true, resize: false, uninstall: true },
+    stateMapping: { running: '运行中' },
+    exceptionPolicy: { timeout: 'retry' },
+    supportTicket: { url: 'https://example.example/ticket' }
+  };
+  const release = {
+    id: 'sol-cfg', version: '1.0.0', name: '配置驱动方案', checksum: 'ck', previewOnly: false,
+    templateId: 'tpl-cfg', templateName: '配置驱动模板', assetVersion: '1.0.0',
+    plan: {}, schema: {}, defaults: {}, summary: 's', topology: 't', description: 'd', usage: 'u', presetPrompts: [],
+    delivery
+  };
+  const file = path.join(tmpDir, `cfg-${Math.random().toString(36).slice(2)}.json`);
+  fs.writeFileSync(file, JSON.stringify({
+    v: 1, mode: 'mock',
+    conversations: [{
+      id: 'c-cfg', name: '配置驱动方案 · 01', solutionId: 'sol-cfg',
+      release, stage: 'deliver', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      archived: false, deleted: false, draft: false, redeployedFrom: null, dshSessionId: 'cfg-dsh',
+      configVersion: 1, config: {}, validation: { ok: false, errors: [], checkedAt: null },
+      activeQuoteId: null, activeTaskId: 't-cfg', instanceId: null, messages: [], trace: []
+    }],
+    quotes: [],
+    tasks: [{
+      id: 't-cfg', conversationId: 'c-cfg', status: 'running', currentStep: 0, events: [],
+      failCode: null, failMessage: null, externalTaskId: 'mock-rfs-1', stackId: 'mock-stack-1', orderId: 'mock-order-1',
+      repairKey: null, repairState: null, submittedAt: new Date().toISOString(), finishedAt: null
+    }],
+    instances: [], designs: [], nextInstance: 1, sessionSeq: 1
+  }));
+  const e = createEngine({ dataFile: file, stepMs: 3600000 });
+  assert.ok(e.load());
+  const v = e.session({ sessionId: 'c-cfg' }).payload.view;
+  assert.deepEqual(v.task.steps.map((s) => ({ name: s.name, detail: s.detail })), delivery.nodeMapping.map((m) => ({ name: m.node, detail: m.resource || '' })));
+  assert.deepEqual(v.solution.delivery, delivery, 'SR-11：发布方案 delivery 完整透出');
+});
+
+test('SR-10/11：部署成功后 mock 实例健康默认 unknown（不伪装通过），无 delivery 的内置方案透出 null', async () => {
+  const e = fresh(10);
+  const sid = e.overview({}).payload.sessionId;
+  // 内置 mock 方案无 delivery → solution.delivery 为 null
+  assert.equal(e.session({ sessionId: sid }).payload.view.solution.delivery, null);
+  await e.quote({ sessionId: sid });
+  assert.ok(e.deploy({ sessionId: sid, confirm: true }).ok);
+  await untilTaskStops(e, sid);
+  const v = e.session({ sessionId: sid }).payload.view;
+  assert.equal(v.task.status, 'succeeded');
+  assert.equal(v.instance.health, 'unknown', 'mock 实例健康不得伪装 pass');
+  // 末步完成消息由 stepsOf 末步驱动（内置方案即 RFS_STEPS 末步），不得硬编码其它节点名
+  const lastNode = v.task.steps[v.task.steps.length - 1].name;
+  assert.ok(v.task.events.some((x) => x.message === `${lastNode}：完成`), '成功消息须为 stepsOf 末步：完成');
 });

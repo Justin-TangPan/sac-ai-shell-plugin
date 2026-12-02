@@ -5,9 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const pluginDir = fileURLToPath(new URL('.', import.meta.url));
-const stateDir = path.resolve(pluginDir, '../.sac-web');
-const profileDir = path.join(stateDir, 'profiles', 'web');
-const entryWorkspacePath = path.join(stateDir, 'workspaces', 'solutions');
+const defaultStateDir = path.resolve(pluginDir, '../.sac-web');
 const packageName = '@local/ai-deploy-workbench';
 
 function run(executable, args, env, stdio = 'inherit') {
@@ -21,7 +19,7 @@ function run(executable, args, env, stdio = 'inherit') {
   });
 }
 
-async function linkPlugin() {
+async function linkPlugin(profileDir) {
   const manifestFile = path.join(profileDir, 'package.json');
   const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
   const link = path.join(profileDir, 'node_modules', packageName);
@@ -42,10 +40,16 @@ async function main() {
   if (process.platform !== 'win32') throw new Error('本地启动器需要 Windows AI Shell 桌面安装。');
   const { values } = parseArgs({ options: {
     port: { type: 'string', default: '0' },
+    profile: { type: 'string', default: 'web' },
+    'state-dir': { type: 'string' },
     'no-open': { type: 'boolean', default: false },
     'enable-cloud': { type: 'boolean', default: false }
   } });
   if (!/^\d{1,5}$/.test(values.port) || Number(values.port) > 65535) throw new Error('端口须在 0–65535 之间。');
+  if (!/^[a-z][a-z0-9-]{0,31}$/.test(values.profile)) throw new Error('profile 须为小写字母开头的短名称。');
+  const stateDir = path.resolve(values['state-dir'] || defaultStateDir);
+  const profileDir = path.join(stateDir, 'profiles', values.profile);
+  const entryWorkspacePath = path.join(stateDir, 'workspaces', 'solutions');
 
   const installDir = process.env.SAC_AI_SHELL_INSTALL || path.join(process.env.LOCALAPPDATA, 'Programs', 'AI Shell');
   const executable = path.join(installDir, 'AI Shell.exe');
@@ -61,9 +65,9 @@ async function main() {
     ELECTRON_RUN_AS_NODE: '1'
   };
 
-  await run(executable, ['--expose-internals', cli, '--profile', 'web', '--dump-default-config'], env, ['ignore', 'ignore', 'inherit']);
+  await run(executable, ['--expose-internals', cli, '--profile', values.profile, '--dump-default-config'], env, ['ignore', 'ignore', 'inherit']);
   await run(executable, ['--expose-internals', preinstall, profileDir], env);
-  await linkPlugin();
+  await linkPlugin(profileDir);
   await mkdir(entryWorkspacePath, { recursive: true });
 
   const overlay = path.join(stateDir, 'workbench.patch.yml');
@@ -77,7 +81,7 @@ async function main() {
       credentialsDisabled: !values['enable-cloud']
     }
   }], null, 2) + '\n');
-  const args = ['--expose-internals', cli, '--profile', 'web', '--patch', overlay, '--host', '127.0.0.1', '--port', values.port];
+  const args = ['--expose-internals', cli, '--profile', values.profile, '--patch', overlay, '--host', '127.0.0.1', '--port', values.port];
   if (values['no-open']) args.push('--no-open');
   await run(executable, args, env);
 }

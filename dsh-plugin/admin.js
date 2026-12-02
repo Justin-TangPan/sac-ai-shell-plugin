@@ -3,19 +3,17 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createCatalog, defaultCatalogDir } from './catalog.js';
 
-const editor = process.env.SAC_EDITOR_TOKEN;
-const publisher = process.env.SAC_PUBLISHER_TOKEN;
-if (!editor || !publisher || editor.length < 24 || publisher.length < 24 || editor === publisher) {
-  throw new Error('请设置不同的 SAC_EDITOR_TOKEN 与 SAC_PUBLISHER_TOKEN，每个至少 24 个字符。');
-}
 const port = Number(process.env.SAC_ADMIN_PORT || 8587);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('SAC_ADMIN_PORT 须为 0–65535 的整数。');
 const workbenchWebOrigin = parseWorkbenchWebOrigin(process.env.SAC_WORKBENCH_WEB_URL);
+const adminUsername = process.env.SAC_ADMIN_USERNAME || 'admin';
+const adminPassword = process.env.SAC_ADMIN_PASSWORD;
+if (!adminPassword) throw new Error('未配置 SAC_ADMIN_PASSWORD；运营后台拒绝启动。请通过受保护的环境变量配置至少 16 个字符的管理员密码。');
+if (adminPassword.length < 16) throw new Error('SAC_ADMIN_PASSWORD 长度必须至少 16 个字符。');
+const adminPasswordDigest = createHash('sha256').update(`${adminUsername}:${adminPassword}`).digest();
 const catalog = createCatalog({ dir: process.env.SAC_CATALOG_DIR || defaultCatalogDir() });
 const page = await readFile(new URL('./admin.html', import.meta.url));
-const digest = (token) => createHash('sha256').update(token).digest();
-const editorDigest = digest(editor);
-const publisherDigest = digest(publisher);
+const digest = (value) => createHash('sha256').update(value).digest();
 
 function parseWorkbenchWebOrigin(value) {
   if (!value) return null;
@@ -42,13 +40,14 @@ function withEntryLinks(row) {
   };
 }
 
-function roleOf(request) {
+function isAdminAuthenticated(request) {
   const input = request.headers.authorization;
-  if (!input?.startsWith('Bearer ')) return null;
-  const candidate = digest(input.slice(7));
-  if (timingSafeEqual(candidate, publisherDigest)) return 'publisher';
-  if (timingSafeEqual(candidate, editorDigest)) return 'editor';
-  return null;
+  if (!input?.startsWith('Basic ')) return null;
+  const decoded = Buffer.from(input.slice(6), 'base64').toString('utf8');
+  const [username, password] = decoded.split(':');
+  if (username !== adminUsername || !password) return null;
+  const candidate = digest(`${username}:${password}`);
+  return timingSafeEqual(candidate, adminPasswordDigest);
 }
 
 async function jsonBody(request) {
@@ -62,6 +61,10 @@ async function jsonBody(request) {
   const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   if (!body || Array.isArray(body) || typeof body !== 'object') throw new Error('配置格式无效。');
   return body;
+}
+
+function requireId(body) {
+  if (typeof body.id !== 'string' || body.id.length > 64) throw new Error('方案 ID 无效。');
 }
 
 const htmlScript = page.toString('utf8').split('<script>')[1].split('</script>')[0];
@@ -84,24 +87,60 @@ const server = createServer(async (request, response) => {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return response.end(page);
     }
-    const role = roleOf(request);
-    if (!role) return json(401, { error: '请使用运营凭证登录。' });
+    if (!isAdminAuthenticated(request)) return json(401, { error: '请使用管理员密码登录。' });
+    const actor = { operatorId: 'admin' };
     if (request.method === 'GET' && request.url === '/api/catalog') {
-      return json(200, { role, rows: (await catalog.list()).map(withEntryLinks) });
+      const rows = await catalog.list();
+      return json(200, { rows: rows.map(withEntryLinks) });
     }
     if (request.method !== 'POST' || !request.headers['content-type']?.startsWith('application/json')) {
       return json(404, { error: '操作不存在。' });
     }
     switch (request.url) {
-      case '/api/save': return json(200, await catalog.save(await jsonBody(request)));
-      case '/api/validate': return json(200, await catalog.validate(await jsonBody(request)));
-      case '/api/publish':
-      case '/api/offline': {
-        if (role !== 'publisher') return json(403, { error: '当前角色没有发布或下线权限。' });
-        const { id } = await jsonBody(request);
-        if (typeof id !== 'string' || id.length > 64) return json(400, { error: '方案 ID 无效。' });
-        const result = request.url === '/api/publish' ? await catalog.publish(id, role) : await catalog.offline(id, role);
+      case '/api/save': {
+        const body = await jsonBody(request);
+        const { revision, ...input } = body;
+        return json(200, await catalog.save(input, revision));
+      }
+      case '/api/validate': {
+        const body = await jsonBody(request);
+        return json(200, await catalog.validate(body));
+      }
+      case '/api/submit-review': {
+        const body = await jsonBody(request);
+        requireId(body);
+        return json(200, await catalog.submitReview(body.id, actor.operatorId));
+      }
+      case '/api/review': {
+        const body = await jsonBody(request);
+        requireId(body);
+        return json(200, await catalog.review(body.id, body.decision, actor.operatorId));
+      }
+      case '/api/publish': {
+        const body = await jsonBody(request);
+        requireId(body);
+        const result = await catalog.publish(body.id, actor.operatorId);
         return json(200, withEntryLinks(result));
+      }
+      case '/api/offline': {
+        const body = await jsonBody(request);
+        requireId(body);
+        return json(200, withEntryLinks(await catalog.offline(body.id, actor.operatorId)));
+      }
+      case '/api/rollback': {
+        const body = await jsonBody(request);
+        requireId(body);
+        return json(200, withEntryLinks(await catalog.rollback(body.id, body.version, actor.operatorId)));
+      }
+      case '/api/preview-draft': {
+        const body = await jsonBody(request);
+        requireId(body);
+        return json(200, await catalog.previewDraft(body.id));
+      }
+      case '/api/record-test': {
+        const body = await jsonBody(request);
+        requireId(body);
+        return json(501, { error: '隔离测试执行器未接入；不能手工登记测试通过。' });
       }
       default: return json(404, { error: '操作不存在。' });
     }

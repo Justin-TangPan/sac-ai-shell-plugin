@@ -11,7 +11,10 @@ export function nativeToolPayload(settled) {
 }
 
 export function nativeAuthProjects(payload) {
-  if (payload?.authenticated === true && Array.isArray(payload.projects)) return payload;
+  if (payload?.authenticated === true && Array.isArray(payload.projects)) {
+    const domainId = payload.domainId ?? payload.domain_id ?? payload.domain?.id ?? payload.domain?.domain_id ?? null;
+    return domainId ? { ...payload, domainId } : payload;
+  }
   // aishell__auth currently exposes its project table as native tool text.
   // Parse only the explicit 32-hex project ID + region pair; never infer IDs.
   const text = typeof payload === 'string' ? payload : '';

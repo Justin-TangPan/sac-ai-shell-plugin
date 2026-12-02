@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { BUILTIN_SOLUTIONS } from './solutions.js';
-import { parameterValueAllowed } from './parameter-schema.js';
+import { parameterValueAllowed, fieldLabel, fieldHelp, redactConfig, redactValue } from './parameter-schema.js';
 
 export const uid = (p) => `${p}-${crypto.randomBytes(5).toString('hex')}`;
 const nowIso = () => new Date().toISOString();
@@ -301,7 +301,7 @@ export function createEngine(options = {}) {
     if (!opts.dataFile || !fs.existsSync(opts.dataFile)) return false;
     try {
       const doc = JSON.parse(fs.readFileSync(opts.dataFile, 'utf8'));
-      for (const c of doc.conversations || []) { if (!c.solutionId) c.solutionId = opts.defaultSolutionId; db.conversations.set(c.id, c); }
+      for (const c of doc.conversations || []) { if (!c.solutionId) c.solutionId = opts.defaultSolutionId; c.draft ??= false; db.conversations.set(c.id, c); }
       for (const d of doc.designs || []) db.designs.set(d.id, d);
       for (const q of doc.quotes || []) db.quotes.set(q.id, q);
       for (const t of doc.tasks || []) db.tasks.set(t.id, t);
@@ -317,6 +317,7 @@ export function createEngine(options = {}) {
   const msg = (c, content, kind = 'text') => { c.messages.push({ seq: c.messages.length + 1, role: 'assistant', kind, content, at: nowIso() }); };
   const trace = (c, title, detail = '模拟') => { c.trace.push({ at: nowIso(), title, detail }); };
   const touch = (c) => { c.updatedAt = nowIso(); };
+  const markUsed = (c) => { c.draft = false; };
 
   const activeTaskOf = (c) => (c.activeTaskId ? db.tasks.get(c.activeTaskId) : null);
   const instanceOf = (c) => (c.instanceId ? db.instances.get(c.instanceId) : null);
@@ -374,10 +375,10 @@ export function createEngine(options = {}) {
     })) : null;
     return {
       mode: c.release ? 'published' : opts.mode,
-      solution: { id: sol.id, name: sol.name, templateId: sol.templateId, templateName: sol.templateName, assetVersion: sol.assetVersion || null, published: !!c.release, previewOnly: !!sol.previewOnly, plan: c.release?.plan || null, summary: sol.summary, topology: sol.topology, description: sol.description || '', usage: sol.usage || '', presetPrompts: sol.presetPrompts || [] },
+      solution: { id: sol.id, name: sol.name, templateId: sol.templateId, templateName: sol.templateName, assetVersion: sol.assetVersion || null, published: !!c.release, previewOnly: !!sol.previewOnly, plan: c.release?.plan || null, summary: sol.summary, topology: sol.topology, description: sol.description || '', usage: sol.usage || '', presetPrompts: sol.presetPrompts || [], delivery: sol.delivery && typeof sol.delivery === 'object' ? sol.delivery : null },
       design: (c.designId && db.designs.get(c.designId)) ? designView(db.designs.get(c.designId)) : null,
-      conversation: { id: c.id, name: c.name, stage: c.stage, status: statusOf(c), createdAt: c.createdAt, updatedAt: c.updatedAt, archived: !!c.archived, deleted: !!c.deleted, redeployedFrom: c.redeployedFrom || null, solutionId: c.solutionId || opts.defaultSolutionId, dshSessionId: c.dshSessionId || null, configVersion: c.configVersion || 1 },
-      config: c.config, configLocked: locked(c),
+      conversation: { id: c.id, name: c.name, stage: c.stage, status: statusOf(c), createdAt: c.createdAt, updatedAt: c.updatedAt, archived: !!c.archived, deleted: !!c.deleted, draft: !!c.draft, redeployedFrom: c.redeployedFrom || null, solutionId: c.solutionId || opts.defaultSolutionId, dshSessionId: c.dshSessionId || null, configVersion: c.configVersion || 1 },
+      config: redactConfig(sol.schema, c.config), configLocked: locked(c),
       quote: q ? { id: q.id, status: q.status, total: q.total, unit: q.unit, items: q.items, expiresAt: q.expiresAt, real: !!q.real } : null,
       validation: c.validation || { ok: !c.release, errors: [], checkedAt: null },
       task: t ? {
@@ -388,7 +389,7 @@ export function createEngine(options = {}) {
         submittedAt: t.submittedAt, finishedAt: t.finishedAt || null
       } : null,
       instance: inst ? {
-        id: inst.id, label: inst.label, state: inst.state, region: inst.region, spec: inst.spec,
+        id: inst.id, label: inst.label, state: inst.state, health: inst.health ?? 'unknown', region: inst.region, spec: inst.spec,
         accessUrl: inst.state === 'uninstalled' ? null : inst.accessUrl,
         resources: inst.resources || [], createdAt: inst.createdAt
       } : null,
@@ -453,7 +454,7 @@ export function createEngine(options = {}) {
     } else {
       for (const [k, f] of Object.entries(sol.schema)) {
         if (!parameterValueAllowed(f, c.config[k])) {
-          errors.push({ code: 'PARAM_OUT_OF_SCHEMA', message: `参数「${f.label}」的值 ${c.config[k]} 不在固定模板允许范围内` });
+          errors.push({ code: 'PARAM_OUT_OF_SCHEMA', message: `参数「${f.label}」的值 ${redactValue(sol.schema, k, c.config[k])} 不在固定模板允许范围内` });
         }
       }
     }
@@ -465,6 +466,10 @@ export function createEngine(options = {}) {
 
   // —— 任务推进（Host 侧定时器；真实环境由 RFS 回调/轮询驱动）——
   function stepsOf(c) {
+    const sol = c ? solOf(c) : null;
+    if (c?.release && sol?.delivery?.nodeMapping?.length > 0) {
+      return sol.delivery.nodeMapping.map((m) => ({ name: m.node, detail: m.resource || '' }));
+    }
     const d = c ? designOf(c) : null;
     if (!d) return RFS_STEPS;
     // AI 设计方案：按资源清单动态生成执行节点
@@ -500,8 +505,10 @@ export function createEngine(options = {}) {
   function succeedTask(t) {
     stopTimer(t.id);
     t.status = 'succeeded'; t.finishedAt = nowIso();
-    t.events.push({ at: nowIso(), level: 'info', message: '应用健康检查：完成' });
     const c = getConv(t.conversationId);
+    const steps = stepsOf(c);
+    const last = steps[steps.length - 1];
+    t.events.push({ at: nowIso(), level: 'info', message: `${last?.name ?? '应用健康检查'}：完成` });
     // RFS 输出 → 应用访问地址（PRD §3.5/§7.1）
     const accessUrl = `https://application-${t.stackId.toLowerCase().replace('mock-stack-', 'ins-')}.example`;
     t.events.push({ at: nowIso(), level: 'info', message: `资源栈输出：应用访问地址 ${accessUrl}` });
@@ -529,7 +536,7 @@ export function createEngine(options = {}) {
       solutionVersion: d?.templateHash || 'v1',
       enterpriseProjectId: c?.enterpriseProjectId || null,
       iamProjectId: null, accountId: null,
-      state: 'running', accessUrl, taskId: t.id, stackId: t.stackId, createdAt: nowIso(), updatedAt: nowIso(),
+      state: 'running', health: 'unknown', accessUrl, taskId: t.id, stackId: t.stackId, createdAt: nowIso(), updatedAt: nowIso(),
       resources
     });
     if (c) {
@@ -625,13 +632,18 @@ export function createEngine(options = {}) {
         .filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .map((c) => ({ id: c.id, name: c.name, status: statusOf(c), stage: c.stage, updatedAt: c.updatedAt, solutionId: c.solutionId || opts.defaultSolutionId, solutionName: solOf(c).name, dshSessionId: c.dshSessionId || null }));
-      return { ok: true, payload: { sessions: rows, counts: { sessions: rows.length, limit: opts.sessionLimit } } };
+      return { ok: true, payload: { sessions: rows, counts: { sessions: rows.length, active: [...db.conversations.values()].filter((c) => !c.deleted && !c.archived && !c.draft).length, limit: opts.sessionLimit } } };
     },
 
     newSession({ redeployFrom, solutionId, dshSessionId, release } = {}) {
       if (!release && solutionId && !Object.hasOwn(solutions, solutionId)) return fail('BAD_SOLUTION', '方案不存在或未发布');
       const sol = release || solutions[solutionId || opts.defaultSolutionId];
-      const activeCount = [...db.conversations.values()].filter((c) => !c.deleted && !c.archived).length;
+      if (!redeployFrom) {
+        const reused = [...db.conversations.values()].filter((c) => !c.deleted && !c.archived && !c.release && c.solutionId === sol.id && c.draft === true && (!dshSessionId || c.dshSessionId === dshSessionId))
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+        if (reused) return { ok: true, payload: { sessionId: reused.id, view: viewOf(reused), reused: true } };
+      }
+      const activeCount = [...db.conversations.values()].filter((c) => !c.deleted && !c.archived && !c.draft).length;
       if (activeCount >= opts.sessionLimit) return fail('SESSION_LIMIT', `已达会话上限（${opts.sessionLimit} 条），请归档或删除历史会话；已有实例仍可管理`);
       let config = { ...sol.defaults };
       let srcName = null;
@@ -644,7 +656,7 @@ export function createEngine(options = {}) {
       const id = uid('c');
       const c = {
         id, name: `${sol.name} · ${String(++db.sessionSeq).padStart(2, '0')}`,
-        createdAt: nowIso(), updatedAt: nowIso(), archived: false, deleted: false,
+        createdAt: nowIso(), updatedAt: nowIso(), archived: false, deleted: false, draft: true,
         stage: 'plan', config, configVersion: 1, validation: null, activeQuoteId: null, activeTaskId: null,
         instanceId: null, ...(release ? { release: structuredClone(release) } : {}), redeployedFrom: redeployFrom || null, solutionId: sol.id, dshSessionId: dshSessionId || null, messages: [], trace: []
       };
@@ -680,7 +692,9 @@ export function createEngine(options = {}) {
       const c = getConv(sessionId);
       if (!c || c.deleted) return fail('SESSION_NOT_FOUND', '会话不存在或已删除');
       if (!name || !String(name).trim()) return fail('NAME_REQUIRED', '会话名称不能为空');
-      c.name = String(name).trim(); touch(c); persistSoon();
+      const nextName = String(name).trim();
+      if (nextName.length > 60) return fail('NAME_TOO_LONG', '会话名称最多 60 个字符');
+      c.name = nextName; markUsed(c); touch(c); persistSoon();
       return { ok: true, payload: { view: viewOf(c) } };
     },
 
@@ -696,6 +710,9 @@ export function createEngine(options = {}) {
     deleteSession({ sessionId } = {}) {
       const c = getConv(sessionId);
       if (!c || c.deleted) return fail('SESSION_NOT_FOUND', '会话不存在或已删除');
+      if (!['未部署', '已卸载'].includes(statusOf(c))) {
+        return fail('SESSION_PROTECTED', '会话关联运行中、执行中或可能残留的资源；请先完成卸载或由技术支持确认资源已释放，也可归档保留管理入口');
+      }
       c.deleted = true; c.updatedAt = nowIso(); persistSoon();
       const inst = instanceOf(c);
       return {
@@ -720,6 +737,7 @@ export function createEngine(options = {}) {
           if (from !== value) {
             c.params[key] = value;
             c.configVersion = (c.configVersion || 1) + 1;
+            markUsed(c);
             trace(c, `模板参数（${source === 'form' ? '表单' : '对话'}）：${p.label || key} → ${value}`, 'Terraform 变量');
             const q = c.activeQuoteId ? db.quotes.get(c.activeQuoteId) : null;
             if (q && q.status === 'valid') q.status = 'stale';
@@ -732,15 +750,16 @@ export function createEngine(options = {}) {
       }
       const f = sol.schema[key];
       if (!parameterValueAllowed(f, value)) {
-        trace(c, '模板参数拦截', `参数 ${key}=${value} 超出白名单`);
+        trace(c, '模板参数拦截', `参数 ${key}=${redactValue(sol.schema, key, value)} 超出白名单`);
         ev('config_update_result', { config_version: c.configVersion || 1, change_source: source === 'form' ? 'form' : 'AI', param_keys: [key], result: 'rejected', reason_code: 'PARAM_OUT_OF_SCHEMA' }, c);
-        return fail('PARAM_OUT_OF_SCHEMA', `该参数不在固定模板允许范围内（${f ? f.type === 'text' ? `${f.label || key} 需填写符合格式要求的非敏感文本` : `${f.label} 可选：${f.options.join(' / ')}` : `未知参数 ${key}`}）。已有配置保持不变。`);
+        return fail('PARAM_OUT_OF_SCHEMA', `该参数不在固定模板允许范围内（${f ? f.type === 'secret' ? `${f.label || key} 需为 ${f.minLength}-${f.maxLength} 位可打印字符且不能包含控制字符` : f.type === 'text' ? `${f.label || key} 需填写符合格式要求的非敏感文本` : `${f.label} 可选：${f.options.join(' / ')}` : `未知参数 ${key}`}）。已有配置保持不变。`);
       }
       const from = c.config[key];
       if (from !== value) {
         c.config[key] = value;
         c.configVersion = (c.configVersion || 1) + 1;
-        trace(c, `参数变更（${source === 'form' ? '表单' : '对话'}）：${f.label} → ${value}`, '双向同步');
+        markUsed(c);
+        trace(c, `参数变更（${source === 'form' ? '表单' : '对话'}）：${f.label} → ${redactValue(sol.schema, key, value)}`, '双向同步');
         // 参数变化 → 原报价立即失效（PRD §3.2）
         const q = c.activeQuoteId ? db.quotes.get(c.activeQuoteId) : null;
         if (q && q.status === 'valid') { q.status = 'stale'; }
@@ -748,7 +767,7 @@ export function createEngine(options = {}) {
       const validation = runValidate(c);
       if (from !== value) {
         c.stage = c.stage === 'plan' ? 'select' : c.stage;
-        msg(c, `已更新${f.label}：<b>${value}</b>。${validation.ok ? '配额预检通过。' : '当前配额不足，请提交工单提升配额，原配置已保留。'}原报价已失效，请重新询价。`);
+        msg(c, `已更新${f.label}：<b>${redactValue(sol.schema, key, value)}</b>。${validation.ok ? '配额预检通过。' : '当前配额不足，请提交工单提升配额，原配置已保留。'}原报价已失效，请重新询价。`);
       }
       touch(c); persistSoon();
       ev('config_update_result', { config_version: c.configVersion || 1, change_source: source === 'form' ? 'form' : 'AI', param_keys: [key], result: 'success' }, c);
@@ -829,6 +848,7 @@ export function createEngine(options = {}) {
       }
       db.quotes.set(q.id, q);
       c.activeQuoteId = q.id;
+      markUsed(c);
       if (!adapters) trace(c, '自动询价（模拟）', `${q.total} ${q.unit}`);
       ev('quote_result', { quote_id: q.id, config_version: c.configVersion || 1, billing_mode: c.config.billing, result: 'success', quote_amount: q.total, currency: 'CNY', real: !!adapters, dedupe_key: `quote:${q.id}` }, c);
       touch(c); persistSoon();
@@ -844,7 +864,7 @@ export function createEngine(options = {}) {
       return { ok: true, payload: { view: viewOf(c), validation } };
     },
 
-    deploy({ sessionId, confirm, enterpriseProjectId } = {}) {
+    deploy({ sessionId, confirm, consent, enterpriseProjectId } = {}) {
       const c = sessionId ? getConv(sessionId) : ensureSession();
       if (!c || c.deleted) return fail('SESSION_NOT_FOUND', '会话不存在或已删除');
       if (!confirm) return fail('CONFIRM_REQUIRED', '需要客户确认资源配置与费用后才能部署：先向用户展示最终配置与报价，得到明确同意后将 confirm 设为 true');
@@ -852,6 +872,12 @@ export function createEngine(options = {}) {
       const adapters = realAdapters();
       if (c.release || adapters) {
         return fail('REAL_DEPLOY_CHANNEL', '请在当前 AI 对话中通过原生 Terraform 部署：核对计划、完整报价和预检，通过宿主权限及审批后执行保存的计划。', viewOf(c));
+      }
+      // SR-12 授权绑定：consent 摘要必须与当前会话的报价/参数/版本一致，防止过期确认
+      if (consent) {
+        if (consent.quoteId !== c.activeQuoteId || consent.paramsHash !== fingerprintOf(solOf(c), c.config) || consent.version !== (c.configVersion || 1)) {
+          return fail('CONSENT_MISMATCH', '确认已失效：配置或报价已变化，请重新确认');
+        }
       }
       const prev = activeTaskOf(c);
       if (prev && prev.status === 'running') return fail('DUPLICATE_TASK', '当前方案已提交部署，不可重复部署', viewOf(c));
@@ -885,19 +911,21 @@ export function createEngine(options = {}) {
         id: uid('t'), conversationId: c.id, config: { ...c.config }, configFingerprint: d ? `design:${d.id}` : fingerprintOf(solOf(c), c.config),
         quoteId: q.id, status: 'running', currentStep: 0, events: [], failCode: null, failMessage: null,
         orderId, externalTaskId, stackId, repairKey: null, repairState: null,
-        submittedAt: nowIso(), finishedAt: null
+        submittedAt: nowIso(), finishedAt: null,
+        ...(consent ? { consent: { quoteId: consent.quoteId, paramsHash: consent.paramsHash, version: consent.version } } : {})
       };
       t.events.push({ at: nowIso(), level: 'info', message: '已锁定模板及结构化参数' });
       t.events.push({ at: nowIso(), level: 'info', message: `订单已确认（模拟）：${orderId}` });
       t.events.push({ at: nowIso(), level: 'info', message: `RFS 部署任务已提交（模拟）：${externalTaskId}` });
       db.tasks.set(t.id, t);
       c.activeTaskId = t.id;
+      markUsed(c);
       c.stage = 'deliver';
       c.enterpriseProjectId = enterpriseProjectId || c.enterpriseProjectId || null; // R7：企业项目归属（真实创建/选择由适配层）
       c.linkedSessions = c.linkedSessions || [];
       msg(c, '已收到部署确认。资源参数已锁定，正在执行部署任务（模拟 RFS，不创建真实资源）。可用任务状态查询跟进进度。');
       trace(c, '部署任务已提交', externalTaskId);
-      ev('deploy_authorization_result', { authorization_ref: `auth-${t.id}`, config_version: c.configVersion || 1, quote_id: q.id, result: 'confirmed' }, c);
+      ev('deploy_authorization_result', { authorization_ref: `auth-${t.id}`, config_version: c.configVersion || 1, quote_id: q.id, result: 'confirmed', ...(consent ? { consent_quote_id: consent.quoteId, consent_params_hash: consent.paramsHash, consent_version: consent.version } : {}) }, c);
       ev('deploy_submit_result', { request_id: t.id, attempt_id: t.id, task_id: externalTaskId, result: 'success' }, c);
       ev('deploy_task_status', { task_id: externalTaskId, stack_id: t.stackId, state_version: t.currentStep, status: 'running', dedupe_key: `task:${t.id}:running:v${t.events.length}` }, c);
       touch(c); persistSoon();
@@ -1079,7 +1107,7 @@ export function createEngine(options = {}) {
         return { type: r.type, label: t?.label || `云资源(${r.type})`, category: t?.category || 'other', name: r.name, spec: r.spec, count: r.count };
       });
       // 变量 → 参数 Schema（required 无默认值参数部署前必须客户提供）
-      const paramSchema = parsed.variables.map((v) => ({ name: v.name, label: v.description || v.name, default: v.default, required: v.required }));
+      const paramSchema = parsed.variables.map((v) => ({ name: v.name, label: fieldLabel(v.name, v.description), help: fieldHelp(v.name, v.description), default: v.default, required: v.required }));
       const price = priceOfResources(resources);
       const d = {
         id: uid('d'), sessionId: null, type: 'fixed',

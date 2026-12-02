@@ -15,7 +15,7 @@ function variablesText(release, config) {
     const value = config[name];
     const field = release.schema[name];
     if (!parameterValueAllowed(field, value)) throw new Error('配置缺失或超出固定模板白名单：' + name);
-    return [name, field.type === 'text' ? value : release.parameterOptions[name].find((option) => String(option) === value)];
+    return [name, (field.type === 'text' || field.type === 'secret') ? value : release.parameterOptions[name].find((option) => String(option) === value)];
   }));
   return JSON.stringify(variables, null, 2);
 }
@@ -114,7 +114,7 @@ export async function prepareFixedDeployment({ release, config, configVersion, s
     const field = release.schema[name];
     if (!parameterValueAllowed(field, value)) throw new Error('配置缺失或超出固定模板白名单：' + name);
     const options = release.parameterOptions[name];
-    const original = field.type === 'text' ? value : options.find((option) => String(option) === value);
+    const original = (field.type === 'text' || field.type === 'secret') ? value : options.find((option) => String(option) === value);
     return [name, original];
   }));
   const variablesText = JSON.stringify(variables, null, 2);

@@ -39,6 +39,13 @@ test('真实 Terraform 闭环：校验跳过必须直接 validate；漏价不能
   assert.match(deploy.content, /不能把工具小计称为总价/);
 });
 
+test('enterprise project guidance distinguishes HCL variables from catalog and Host parameter exposure', () => {
+  const skill = WORKBENCH_SKILLS.find((item) => item.name === 'enterprise-project');
+  assert.match(skill.content, /HCL 声明该变量但 catalog 未开放.*模板有变量/);
+  assert.match(skill.content, /不能描述为已验证 EPS ID、权限或实际资源归属/);
+  assert.doesNotMatch(skill.content, /模板无企业项目变量：明确提示/);
+});
+
 test('registerWorkbenchSkills：假 ctx 注册 10 个；无 skills 服务 no-op', () => {
   const registered = [];
   const fakeCtx = {

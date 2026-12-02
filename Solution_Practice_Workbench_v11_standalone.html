@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>解决方案实践工作台 · 独立网页原型 v11</title><style>:root{--red:#c7000b;--red2:#a9000b;--ink:#181b22;--sub:#696f7b;--line:#e2e5eb;--bg:#f5f6f8;--soft:#fff1f1;--green:#16804c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 "Microsoft YaHei","PingFang SC",Arial,sans-serif}
+button,input,select{font:inherit}
+button{cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #d24047;outline-offset:2px}
+.top{height:62px;background:white;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 28px;gap:20px}
+.brand{font-size:20px;font-weight:800;letter-spacing:-.5px}
+.brand b{color:var(--red)}
+.top .sep{height:24px;border-left:1px solid var(--line)}
+.topname{font-weight:600}
+.spacer{flex:1}
+.muted{color:var(--sub)}
+.demo{background:#f5f5f6;color:#5b606b;padding:4px 10px;border-radius:3px;font-size:12px}
+.wrap{max-width:1800px;margin:auto;padding:20px 28px 22px}
+.crumb{font-size:12px;color:var(--sub);margin-bottom:14px}
+.heading{display:flex;align-items:center;gap:15px;margin-bottom:18px}
+.hex{width:48px;height:48px;background:#232932;color:white;border-radius:9px;display:grid;place-items:center;font-size:27px;font-weight:800}
+.heading h1{font-size:24px;margin:0;line-height:1.3}
+.heading p{margin:4px 0 0;color:var(--sub);font-size:13px}
+.tag{border:1px solid #dfe3e8;background:white;padding:4px 10px;border-radius:3px;font-size:12px}
+.steps{display:flex;background:white;border:1px solid var(--line);border-radius:7px;margin-bottom:16px;padding:4px 12px;gap:0}
+.step{flex:1;background:none;border:0;color:#666c78;padding:14px 4px 12px;position:relative;display:flex;align-items:center;justify-content:center;gap:9px;border-bottom:3px solid transparent;white-space:nowrap}
+.step .num{border:1px solid #c9cdd5;width:23px;height:23px;display:grid;place-items:center;border-radius:50%;font-size:12px}
+.step.active{color:var(--red);font-weight:700;border-bottom-color:var(--red)}
+.step.active .num{background:var(--red);border-color:var(--red);color:white}
+.step.done .num{color:var(--green);border-color:#b5d8c5;background:#eff9f3}
+.layout{display:grid;grid-template-columns:minmax(360px, .9fr) minmax(560px,1.1fr);gap:16px;align-items:stretch;min-height:660px;height:calc(100vh - 230px)}
+.pane{border:1px solid var(--line);background:white;border-radius:7px;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.panehead{padding:15px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px}
+.online{color:var(--green);font-size:12px;font-weight:400}
+.online:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:6px}
+.chat{overflow:auto;flex:1;padding:22px 20px 12px;scroll-behavior:smooth}
+.message{margin-bottom:20px}
+.user{text-align:right}
+.bubble{display:inline-block;text-align:left;background:#f0f2f5;padding:12px 15px;border-radius:8px 8px 2px 8px;max-width:92%;line-height:1.7}
+.aihead{display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:9px}
+.avatar{width:26px;height:26px;background:var(--red);color:white;font-size:12px;border-radius:6px;display:grid;place-items:center}
+.ai .content{padding-left:34px;line-height:1.75}
+.ai p{margin:0 0 10px}
+.record{border:1px solid var(--line);border-radius:5px;padding:10px 13px;margin:12px 0;background:#fbfcfd}
+.record summary{font-size:13px;font-weight:600;cursor:pointer}
+.record div{display:flex;align-items:center;font-size:12px;padding:3px 0;gap:7px}
+.check{color:var(--green);font-weight:bold}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip,.ghost{border:1px solid #d9dde5;background:white;padding:6px 11px;border-radius:4px;color:#414652;font-size:12px}
+.chip:hover,.ghost:hover{border-color:var(--red);color:var(--red)}
+.compose{border-top:1px solid var(--line);padding:12px 16px 14px}
+.compose form{border:1px solid #cfd4de;border-radius:6px;display:flex;align-items:center;padding:8px;gap:6px}
+.compose input{flex:1;border:0;outline:0;min-width:0;padding:7px;background:white}
+.primary{background:var(--red);color:white;border:1px solid var(--red);border-radius:4px;padding:9px 17px;font-weight:600}
+.primary:hover{background:var(--red2)}
+.footnote{font-size:11px;color:#858b95;margin-top:8px}
+.rightbody{overflow:auto;flex:1;padding:19px 22px}
+.section{margin-bottom:20px}
+.section h2{font-size:15px;margin:0 0 11px;display:flex;align-items:center;gap:8px}
+.section h2::before{content:"";height:15px;width:3px;background:var(--red)}
+.arch{background:#fafbfc;border:1px solid var(--line);padding:10px 14px;border-radius:5px}
+.arch svg{width:100%;height:135px;display:block}
+.archmeta{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--sub);border-top:1px solid var(--line);padding-top:8px}
+.configgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
+.field label{display:block;color:#555c68;font-size:12px;margin-bottom:5px}
+.field select{width:100%;height:36px;border:1px solid #d7dbe3;border-radius:4px;background:white;padding:0 10px;color:var(--ink)}
+.statusline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;background:#f1f9f4;border:1px solid #d9ece0;border-radius:4px;font-size:12px;color:#227c4c}
+.statusline.warn{background:#fff5e9;color:#9e5a10;border-color:#f4d5ae}
+.footer{border-top:1px solid var(--line);padding:14px 22px;background:#fff;display:flex;align-items:center;gap:16px}
+.money{font-size:29px;line-height:1.1;color:var(--red);font-weight:800;letter-spacing:-.6px}
+.money small{font-size:12px;color:var(--sub);font-weight:400;letter-spacing:0}
+.link{border:0;background:none;padding:0;color:#a9000b;font-size:12px;cursor:pointer}
+.footer .primary{margin-left:auto;padding:12px 22px}
+.callout{border:1px solid #e4e7ed;background:#f8f9fb;padding:13px 15px;border-radius:5px;margin-bottom:15px}
+.row{display:flex;align-items:center;gap:10px}
+.rowbetween{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.small{font-size:12px}
+.big{font-size:27px;font-weight:700}
+.statgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+.stat{border:1px solid var(--line);border-radius:4px;padding:13px;background:#fff}
+.stat strong{font-size:22px;display:block}
+.progress{height:8px;background:#eceef2;border-radius:5px;overflow:hidden;margin:13px 0}
+.bar{background:var(--red);height:100%;transition:width .35s}
+.task{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #eef0f3}
+.dot{width:24px;height:24px;border-radius:50%;background:#eef0f3;color:#9298a2;display:grid;place-items:center;font-weight:700}
+.dot.ok{background:#e9f7ef;color:var(--green)}
+.dot.run{background:#fff0f0;color:var(--red)}
+.dot.err{background:#fff0e5;color:#b55c12}
+.task small{display:block;color:var(--sub)}
+.actiongrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.action{background:white;cursor:pointer;border:1px solid var(--line);border-radius:5px;text-align:left;padding:13px}
+.action b{display:block;margin-bottom:3px}
+.action:hover{border-color:#c7000b}
+.action span{font-size:12px;color:var(--sub)}
+.banner{background:#f2f9f4;border:1px solid #d2eadb;color:#176d44;padding:15px;border-radius:5px}
+.modalback{position:fixed;inset:0;background:#19212a60;display:none;align-items:center;justify-content:center;padding:20px;z-index:30}
+.modalback.show{display:flex}
+.modal{background:white;border-radius:8px;width:min(540px,100%);box-shadow:0 14px 50px #0003;max-height:90vh;overflow:auto}
+.modal h3{margin:0;padding:18px 22px;border-bottom:1px solid var(--line)}
+.modalbody{padding:20px 22px}
+.modalfoot{display:flex;gap:10px;justify-content:flex-end;border-top:1px solid var(--line);padding:12px 22px}
+.table{width:100%;border-collapse:collapse;font-size:13px}
+.table td,.table th{text-align:left;border-bottom:1px solid var(--line);padding:9px 6px}
+.table td:last-child,.table th:last-child{text-align:right}
+.toast{position:fixed;top:72px;right:28px;z-index:50;background:#fff;border:1px solid var(--line);border-left:4px solid var(--green);padding:10px 16px;box-shadow:0 4px 18px #0001;border-radius:4px;display:none;max-width:400px}
+.toast.show{display:block}
+.hidden{display:none!important}
+@media (max-width:1000px){.layout{grid-template-columns:1fr;height:auto}
+.chat{max-height:550px}
+.wrap{padding:15px}
+.rightbody{max-height:none}
+.top{padding:0 15px}
+.steps{overflow-x:auto}
+.step{min-width:108px}
+.pane{min-height:450px}}
+@media (max-width:600px){.configgrid,.actiongrid{grid-template-columns:1fr}
+.topname,.top .sep{display:none}
+.brand{font-size:17px}
+.heading h1{font-size:19px}
+.layout{display:block}
+.pane{margin-bottom:15px}
+.footer{flex-wrap:wrap}
+.footer .primary{width:100%;margin:0}
+.statgrid{grid-template-columns:1fr}
+.archmeta{display:block}}
+body{height:100dvh;overflow:hidden;background:#f5f5f5;font-size:13px}
+.plain{background:none;border:0;color:#333;font-size:12px;padding:4px 7px}
+.plain:hover{color:#c7000b}
+.wrap{max-width:none;margin:0;padding:13px 15px 12px;height:100%;display:flex;flex-direction:column}
+.wrap .crumb{display:none}
+.heading{margin:0 0 10px;gap:10px}
+.heading .hex{height:36px;width:36px;font-size:20px;background:#25272c}
+.heading h1{font-size:20px}
+.heading p{font-size:11px}
+.heading .tag{font-size:10px;padding:3px 6px}
+.steps{margin:0 0 10px;border-radius:4px;padding:0 5px}
+.step{min-width:0;padding:9px 2px;font-size:12px;gap:5px}
+.step .num{width:19px;height:19px;font-size:10px}
+.layout{display:grid;grid-template-columns:minmax(0,.91fr) minmax(0,1.09fr);gap:10px;flex:1;height:auto;min-height:0}
+.pane{min-height:0;border-radius:5px;margin:0}
+.panehead{padding:10px 12px;font-size:13px;gap:6px;flex:none}
+.chat{padding:14px 12px;min-height:0;max-height:none}
+.ai .content{padding-left:0}
+.bubble{font-size:12px;padding:9px 11px}
+.record{padding:8px 10px;margin:8px 0}
+.message{margin-bottom:14px}
+.compose{padding:9px 10px}
+.compose .chip{font-size:11px;padding:4px 7px}
+.compose form{padding:4px}
+.compose input{font-size:12px}
+.compose .primary{padding:7px 10px}
+.rightbody{padding:12px 13px;min-height:0;max-height:none}
+.section{margin-bottom:13px}
+.section h2{margin-bottom:7px;font-size:13px}
+.arch{padding:7px 8px}
+.arch svg{height:110px}
+.archmeta{font-size:10px;display:flex}
+.configgrid{gap:8px 12px}
+.field label{font-size:11px;margin-bottom:3px}
+.field select{height:31px;font-size:12px}
+.footer{padding:10px 13px;gap:8px;flex:none}
+.money{font-size:23px}
+.money small{font-size:10px}
+.footer .primary{padding:9px 12px;font-size:12px;width:auto;margin-left:auto;white-space:nowrap}
+.statusline{padding:7px 9px;font-size:11px}
+.footnote{font-size:10px}
+.guide-link{color:#1677e8;text-decoration:none}
+.black{background:#191919;color:white;border:1px solid #191919;border-radius:20px;padding:7px 18px;font-size:12px}
+.black:hover{background:#3b3b3b}
+.outline{background:white;color:#444;border:1px solid #ddd;border-radius:4px;padding:6px 11px;font-size:12px}
+.top{display:none}
+.toast{right:calc(25% + 20px);top:82px}
+@media (max-width:1250px){.heading .tag{display:none}
+.step{font-size:11px}
+.step .num{display:none}
+.panehead .muted{display:none}
+.footer .money{font-size:20px}
+.footer .primary{font-size:11px;padding:8px}
+.layout{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)}}
+@media (max-width:920px){.layout{display:flex;flex-direction:column;overflow:auto}
+.pane{min-height:400px;flex:none}
+.chat{max-height:360px}
+.rightbody{max-height:620px}
+.footer{flex-wrap:wrap}
+.heading h1{font-size:16px}}
+@media (max-width:650px){.steps{overflow-x:auto}
+.step{min-width:71px}
+.wrap{padding:8px}}
+.native-shell{padding:0!important;background:#fff;display:grid!important;grid-template-columns:146px minmax(0,1fr);height:100%;max-width:none;min-height:0;overflow:hidden;font-size:12px;color:#20242b}
+.native-shell.hidden{display:none!important}
+.native-shell.rail-collapsed{grid-template-columns:minmax(0,1fr)}
+.native-shell.rail-collapsed .shell-rail{display:none}
+.shell-rail{display:flex;flex-direction:column;background:#f6f7f9;border-right:1px solid #e2e5e9;padding:10px 8px;min-height:0;overflow:auto;gap:7px}
+.rail-brand{display:flex;align-items:center;gap:5px;padding:2px 2px 6px;font-size:14px}
+.shell-mark{color:#9266ff;font-size:19px;line-height:1}
+.shell-icon{background:none;border:0;color:#747a84;padding:3px;line-height:1.4;white-space:nowrap}
+.shell-icon:hover{color:#547cf3;background:#eef2fc;border-radius:4px}
+.new-session{background:#fff;border:1px solid #e0e2e6;border-radius:5px;font-size:11px;height:30px;color:#242832}
+.rail-tools{display:grid;gap:1px;padding:4px 0 8px}
+.rail-tools button,.rail-bottom button{background:none;border:0;text-align:left;color:#555b66;padding:6px 3px;font-size:11px}
+.rail-tools button:hover,.session-item:hover{background:#eaecf0;border-radius:4px}
+.rail-label{display:flex;align-items:center;color:#8c919a;font-size:11px}
+.rail-folder{font-size:11px;color:#4c5668;padding:3px 2px}
+.session-item{width:100%;border:0;background:#e8eaee;display:flex;align-items:center;text-align:left;gap:4px;padding:7px 5px;font-size:10px;border-radius:4px;line-height:1.5}
+.session-item:not(.active){background:none}
+.session-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.session-item small{color:#969ba4;font-size:9px;flex:none}
+#railSearch{width:100%;border:1px solid #ddd;border-radius:4px;padding:5px;font-size:11px}
+.rail-bottom{font-size:10px;color:#9ca0a8;border-top:1px solid #e5e7eb;padding-top:5px}
+.shell-main{min-width:0;display:flex;flex-direction:column;min-height:0;height:100%}
+.shell-top{height:35px;border-bottom:1px solid #e7e9ed;display:flex;align-items:center;gap:7px;padding:0 12px;flex:none;white-space:nowrap}
+.shell-title{font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.shell-mode{font-size:10px;color:#8a8d96}
+.shell-layout{display:grid!important;grid-template-columns:minmax(0,.96fr) minmax(0,1.04fr);gap:0;flex:1;height:auto!important;min-height:0!important;overflow:hidden}
+.shell-layout.artifact-wide{grid-template-columns:minmax(0,1fr)}
+.shell-layout.artifact-wide .dialogue-pane{display:none}
+.native-shell .pane{border:0;border-radius:0;margin:0;min-height:0!important;min-width:0}
+.delivery-pane{border-left:1px solid #e3e5e9!important}
+.shell-tabs,.artifact-tabs{height:33px;flex:none;display:flex;align-items:center;border-bottom:1px solid #e8e9ee;padding:0 10px;gap:12px;white-space:nowrap}
+.shell-tabs button,.artifact-tab{height:100%;border:0;border-bottom:2px solid transparent;background:none;color:#686f7b;font-size:11px;padding:0 2px}
+.shell-tabs button.active,.artifact-tab.active{color:#537cf4;border-bottom-color:#537cf4;font-weight:600}
+.shell-tabs .online{font-size:10px}
+.artifact-tabs{gap:9px;background:#fafbfc;padding:0 8px}
+.artifact-tab{font-size:10px;white-space:nowrap}
+.artifact-path{display:flex;align-items:center;flex:none;height:26px;border-bottom:1px solid #eceef1;padding:0 9px;gap:4px;font-size:10px;color:#9499a2}
+.artifact-path span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.delivery-content{min-height:0;display:flex;flex-direction:column;flex:1;overflow:hidden}
+.native-shell .steps{margin:0;padding:0 4px;border:0;border-bottom:1px solid #eee;border-radius:0;overflow-x:auto;flex:none}
+.native-shell .step{font-size:10px;padding:8px 2px;gap:3px;border-bottom-width:2px;min-width:0}
+.native-shell .step .num{display:none}
+.native-shell .step.active{color:#4c72e4;border-bottom-color:#4c72e4}
+.native-shell .panehead{padding:9px 10px;font-size:12px;min-height:33px}
+.native-shell .panehead .muted{font-size:10px}
+.native-shell .chat{padding:16px 14px;max-height:none;overflow:auto;font-size:12px}
+.native-shell .message{margin:0 0 19px}
+.native-shell .bubble{background:#f3f5fa;border-radius:8px;padding:10px 12px;font-size:12px}
+.native-shell .avatar{background:#eef0ff;color:#7762d6;width:23px;height:23px;font-size:10px}
+.native-shell .aihead{font-size:12px;font-weight:600}
+.native-shell .record{background:#fafbfc;border-color:#edf0f4}
+.native-shell .record summary{font-size:12px}
+.native-shell .compose{padding:8px 10px 10px;border:0}
+.native-shell .compose form{border:1px solid #e1e4ed;border-radius:10px;box-shadow:0 2px 9px #1b376808;padding:7px 8px}
+.native-shell .compose input{padding:8px 3px;font-size:11px}
+.native-shell .compose .send-button{border:0;border-radius:50%;background:#91a9f5;color:white;height:27px;width:27px;padding:0;font-size:18px;line-height:27px}
+.native-shell .compose-meta{display:flex;color:#8a909a;font-size:9px;padding:6px 3px 0}
+.native-shell .compose .footnote{margin-top:2px;font-size:9px}
+.native-shell .chips{gap:4px;margin:0 0 6px}
+.native-shell .chip{font-size:10px;padding:3px 6px;border-color:#eaecf1;border-radius:4px}
+.native-shell .rightbody{padding:12px 10px;max-height:none}
+.native-shell .arch svg{height:95px}
+.native-shell .section h2{font-size:12px}
+.native-shell .section h2:before{background:#5877e8;width:2px}
+.native-shell .configgrid{gap:7px 9px}
+.native-shell .field select{padding:0 5px;height:28px;font-size:11px}
+.native-shell .footer{padding:9px 10px;flex-wrap:wrap;gap:7px}
+.native-shell .footer .primary{font-size:11px;padding:8px 10px}
+.native-shell .footer .money{font-size:21px}
+.trace,.artifact-document{flex:1;overflow:auto;padding:15px 12px;min-height:0;font-size:12px;line-height:1.7}
+.trace-entry{border-left:2px solid #dce4ff;margin:0 0 0 5px;padding:0 0 15px 13px;position:relative}
+.trace-entry:before{position:absolute;content:"";width:8px;height:8px;border-radius:50%;background:#6181ef;left:-5px;top:7px}
+.trace-entry small{color:#969ba4}
+.artifact-document h1{font-size:19px;margin:0 0 12px}
+.artifact-document h2{font-size:15px;margin:20px 0 8px}
+.artifact-document pre{white-space:pre-wrap;word-break:break-all;background:#f5f6f8;border-radius:5px;padding:9px;font-size:11px}
+.artifact-document table{width:100%;border-collapse:collapse}
+.artifact-document td,.artifact-document th{padding:6px;border-bottom:1px solid #eee;text-align:left}
+.artifact-document p{margin:8px 0}
+.native-shell .statgrid{gap:5px}
+.native-shell .stat{padding:7px}
+.native-shell .stat strong{font-size:16px}
+.native-shell .action{padding:8px}
+.native-shell .action span{font-size:10px}
+@media (min-width:1550px){.native-shell{grid-template-columns:154px minmax(0,1fr)}
+.native-shell .chat{padding:20px 22px}
+.native-shell .rightbody{padding:14px 15px}
+.native-shell .field select{height:32px}
+.native-shell .arch svg{height:110px}}
+@media (max-width:1150px){.native-shell{grid-template-columns:115px minmax(0,1fr)}
+.native-shell .shell-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+.native-shell .shell-mode{display:none}
+.native-shell .chat{padding:10px}
+.native-shell .panehead .muted{display:none}
+.native-shell .step{font-size:9px}
+.native-shell .configgrid{grid-template-columns:1fr}
+.native-shell .footer .primary{width:100%;margin:0}}
+@media (max-width:900px){.native-shell{grid-template-columns:minmax(0,1fr)}
+.native-shell .shell-rail{display:none}
+.native-shell .rail-open{display:block!important}
+.native-shell .shell-layout{grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr)}
+.native-shell .shell-layout.artifact-wide{grid-template-columns:1fr}
+.native-shell .compose-meta{display:none}}
+body{background:linear-gradient(155deg,#edf2f4 0%,#e5ebf4 55%,#dedff5 100%);font-family:Arial,"Microsoft YaHei",sans-serif;color:#191919}
+.native-shell{border-radius:13px}
+.native-shell .shell-rail{background:#f5f7fa}
+.toast{right:34%}</style><style>.native-shell{grid-template-columns:155px minmax(0,1fr)!important}
+.shell-rail{padding:12px 8px;gap:8px}
+.session-item{font-size:11px;padding:10px 7px}
+.session-item span{white-space:normal;overflow-wrap:anywhere}
+.shell-top{height:36px}
+.shell-title{font-size:12px}
+.native-shell .rail-label{font-size:12px}
+.native-shell .shell-rail{display:flex!important}
+@media (max-width:750px){.native-shell{grid-template-columns:106px minmax(0,1fr)!important}}
+.modalback{position:fixed!important;inset:auto!important;display:none!important;background:none!important;padding:0!important;width:min(390px,calc(100vw - 24px));height:auto!important;z-index:90!important;align-items:initial!important;justify-content:initial!important;pointer-events:auto!important}
+.modalback.show{display:block!important}
+.modalback .modal{width:100%;max-height:min(70vh,530px);overflow:auto;border:1px solid #dce1e8;border-radius:9px;box-shadow:0 6px 24px #26334b24;background:white;position:relative}
+.modalback .modal h3{font-size:13px;padding:12px 35px 10px 14px}
+.modalback .modalbody{padding:12px 14px;font-size:12px}
+.modalback .modalfoot{padding:9px 14px;gap:6px}
+.modalback .modalfoot button{font-size:12px}
+.pop-close{position:absolute;right:10px;top:8px;background:none;border:0;color:#7b828d;font-size:18px;z-index:1}
+.quota-link{color:#1677e8;text-decoration:none;font-size:11px;white-space:nowrap}
+.quota-link:hover{text-decoration:underline}
+.quota-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.quota-actions .link{color:#1677e8;font-size:11px}</style><style>.modalback.show{display:block!important;visibility:visible!important;opacity:1!important}
+.modalback .modal{box-shadow:0 8px 30px #17263d40}
+.modalback .modal h3{padding-right:36px}</style><style>.v7-plan{padding:3px 4px;font-size:12px;line-height:1.7}
+.v7-plan h1{font-size:18px;margin:0 0 8px}
+.v7-plan h2{font-size:14px;margin:16px 0 7px}
+.v7-plan table{width:100%;border-collapse:collapse}
+.v7-plan th,.v7-plan td{text-align:left;border-bottom:1px solid #e8ebf0;padding:6px}
+.v7-plan pre{white-space:pre-wrap;background:#f5f6f8;padding:9px;border-radius:4px;font-size:11px}
+.v7-default{display:block;color:#777;font-size:10px;margin-top:3px}
+.repair-card{border:1px solid #e2e5eb;border-radius:6px;background:#fafbfc;padding:10px;margin:8px 0}
+.repair-card p{margin:5px 0}
+.repair-card .primary{font-size:11px;padding:6px 10px}
+.repair-card .ghost{font-size:11px}</style><style>#modalback.confirm-center{inset:0!important;width:100vw!important;height:100dvh!important;max-width:none!important;max-height:none!important;background:#19212a60!important;border:0!important;border-radius:0!important;box-shadow:none!important;align-items:center!important;justify-content:center!important;padding:20px!important}
+#modalback.confirm-center.show{display:flex!important}
+#modalback.confirm-center .modal{width:min(520px,100%)!important;max-height:90vh!important;background:white!important;border-radius:8px!important;box-shadow:0 14px 50px #0003!important;overflow:auto!important}
+#modalback.confirm-center:after,#modalback.confirm-center:before{display:none!important}
+.native-shell{grid-template-columns:170px minmax(0,1fr)}
+.shell-rail #search11{width:100%;border:1px solid #e1e4e9;border-radius:4px;padding:6px;font-size:11px;background:white}
+.session11{display:flex;align-items:center;border-radius:5px;margin:2px 0;min-width:0}
+.session11.selected11{background:#e7ebf3}
+.session11:hover{background:#eceef2}
+.session-main11{flex:1;min-width:0;text-align:left;background:none;border:0;padding:9px 5px;color:#343843}
+.session-name11{display:block;font-size:11px;white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+.session-meta11{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px;font-size:9px;color:#858b96;margin-top:4px}
+.state11{color:#717783}
+.ok11{color:#16804c}
+.bad11{color:#b34d35}
+.menu11{background:none;border:0;color:#777;font-size:15px;padding:4px;align-self:flex-start}
+.rail-footer11{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:#9298a2;border-top:1px solid #e4e6eb;padding-top:6px}
+.rail-footer11 button{font-size:10px}
+@media (max-width:1150px){.native-shell{grid-template-columns:135px minmax(0,1fr)}}</style><style>
+/* Standalone browser workbench — no host page or manual panel. */
+html,body{height:100%;width:100%;margin:0;background:#fff;overflow:hidden}
+#nativeShell{height:100dvh;width:100%;border-radius:0;grid-template-columns:clamp(175px,14vw,220px) minmax(0,1fr)!important;font-size:13px}
+#nativeShell .shell-top{height:44px;padding:0 18px}
+#nativeShell .shell-title{font-size:14px}
+#nativeShell .shell-rail{padding:14px 10px}
+#nativeShell .shell-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);overflow:hidden}
+#nativeShell .shell-layout.artifact-wide{grid-template-columns:1fr}
+#nativeShell .shell-tabs,#nativeShell .artifact-tabs{height:38px;padding:0 15px}
+#nativeShell .shell-tabs button,#nativeShell .artifact-tab{font-size:12px}
+#nativeShell .artifact-path{height:30px;padding:0 15px;font-size:11px}
+#nativeShell .chat{padding:20px 20px;font-size:13px}
+#nativeShell .rightbody{padding:18px 20px;font-size:13px}
+#nativeShell .panehead{padding:11px 16px;font-size:13px}
+#nativeShell .configgrid{grid-template-columns:1fr 1fr;gap:12px 16px}
+#nativeShell .field select{height:34px;font-size:13px}
+#nativeShell .field label{font-size:12px}
+#nativeShell .step{font-size:12px;padding:10px 4px;min-width:0}
+#nativeShell .compose{padding:10px 16px 14px}
+#nativeShell .compose input{font-size:13px}
+#nativeShell .compose .chip{font-size:11px}
+#nativeShell .footer{padding:12px 16px}
+#nativeShell .footer .primary{width:auto;margin-left:auto;font-size:12px}
+#nativeShell .section h2{font-size:14px}
+#nativeShell .v7-plan{font-size:13px}
+#nativeShell .session-name11{font-size:12px}
+#nativeShell .session-meta11{font-size:10px}
+.toast{right:20px;top:54px}
+@media(max-width:1000px){#nativeShell{grid-template-columns:145px minmax(0,1fr)!important}#nativeShell .chat,#nativeShell .rightbody{padding:12px}#nativeShell .configgrid{grid-template-columns:1fr}#nativeShell .step{font-size:11px}}
+@media(max-width:700px){#nativeShell{grid-template-columns:116px minmax(0,1fr)!important}#nativeShell .shell-layout{display:flex!important;flex-direction:column;overflow:auto}#nativeShell .dialogue-pane{height:60dvh;flex:none}#nativeShell .delivery-pane{height:78dvh;flex:none;border-top:1px solid #e3e5e9}#nativeShell .artifact-wide .delivery-pane{height:100%;flex:1}#nativeShell .step{white-space:nowrap;min-width:68px}#nativeShell .configgrid{grid-template-columns:1fr 1fr}}
+</style></head><body><main class="wrap native-shell" id="nativeShell">
+<aside class="shell-rail" id="shellRail"><div class="rail-label" style="padding:7px 4px;color:#555;font-weight:600">历史对话</div><button class="new-session" onclick="newDeployment11()">＋ 再次部署</button><input id="search11" oninput="filter11(this.value)" placeholder="搜索对话"/><div id="sessionList"></div><div class="spacer"></div><div class="rail-footer11"><button class="shell-icon" id="archive11" onclick="toggleArchive11()">已归档</button><span id="count11"></span></div></aside>
+<div class="shell-main"><div class="shell-top"><span class="shell-title">一键部署 DeepSeek Harness</span><span class="spacer"></span></div>
+<div class="layout shell-layout"><section class="pane dialogue-pane"><div class="shell-tabs"><button class="active" id="dialogTab" onclick="showDialogue(false)">对话</button><button id="traceTab" onclick="showDialogue(true)">轨迹</button><span class="spacer"></span><span class="online">方案助手就绪</span></div><div class="chat" id="chat"></div><div class="trace hidden" id="trace"></div><div class="compose"><div class="chips" id="suggestions"></div><form id="form"><input autocomplete="off" id="prompt" placeholder="询问智能体或输入配置需求…"><button aria-label="发送" class="primary send-button" type="submit">↑</button></input></form><div class="footnote">配置双向同步 · 资源变更需确认</div></div></section>
+<section class="pane delivery-pane" id="right"><div class="artifact-tabs"><button class="artifact-tab active" id="panelTab" onclick="switchArtifact(false)">▤　方案交付面板</button><span class="spacer"></span><button class="shell-icon" onclick="toggleArtifactWide()" title="展开/恢复交付面板">⤢</button></div><div class="artifact-path"><span id="artifactPath">/default-workspace/deepseek-harness/交付面板</span><span class="spacer"></span><button class="shell-icon" onclick="copyPlan()" title="复制资源规划">▢</button></div>
+<div class="delivery-content" id="deliveryContent"><nav class="steps" id="steps"></nav><div class="panehead"><span id="panelTitle">方案交付面板</span><span class="spacer"></span><span class="muted small" id="panelStatus">配置已同步</span></div><div class="rightbody" id="body"></div><div class="footer" id="footer"></div></div></section></div></div></main><div aria-hidden="true" class="hidden" hidden="" id="planDoc"></div>
+
+<button class="hidden" id="reset">重置演示</button>
+<div aria-modal="false" class="modalback" id="modalback" role="dialog"><div class="modal"><button aria-label="关闭浮层" class="pop-close" onclick="closeModal()">×</button><h3 id="mt"></h3><div class="modalbody" id="mb"></div><div class="modalfoot" id="mf"></div></div></div><div class="toast" id="toast"></div>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const defaults={region:'华北-北京四',billing:'包年包月',spec:'2核4GB',disk:'40',band:'3',term:'1',model:'MaaS 云上模型服务'};
+let s, stage, deployed, running, progress, fail, failNext, timer, logs, allMessages, ready, instanceState, toastTimer;const phases=['方案规划','资源选购','部署交付','应用使用','运维管理'];const tasks=[['创建网络与安全组','VPC / 安全组'],['创建云服务器','Flexus 云服务器'],['配置磁盘与公网访问','EVS / EIP'],['安装 DeepSeek Harness','容器及应用初始化'],['应用健康检查','生成访问入口']];
+const options={region:['华北-北京四','华东-上海一','华南-广州','亚太-新加坡'],billing:['包年包月','按需计费'],spec:['2核4GB','4核8GB','8核16GB','16核32GB'],disk:['40','80','100','200'],band:['1','3','5','10'],term:['1','3','6','12'],model:['MaaS 云上模型服务','自定义 OpenAI 兼容接口']};const names={region:'区域',billing:'计费模式',spec:'云服务器',disk:'系统盘',band:'公网带宽',term:'购买时长',model:'模型服务'};
+function money(){let compute={'2核4GB':45,'4核8GB':90,'8核16GB':180,'16核32GB':360}[s.spec],disk=Number(s.disk)*.3,net=Number(s.band)*8, f=s.region==='亚太-新加坡'?1.25:1;let monthly=(compute+disk+net)*f, multiplier=s.billing==='包年包月'?+s.term:1/720;return {compute:compute*f*multiplier,disk:disk*f*multiplier,net:net*f*multiplier,total:monthly*multiplier,unit:s.billing==='按需计费'?'元/小时':`元 / ${s.term}个月`}}function amount(n){return n.toFixed(2)}function quota(){return s.spec!=='16核32GB'}
+function say(who,html){allMessages.push({who,html});let node=document.createElement('div');node.className='message '+who;node.innerHTML=who==='user'?`<div class="bubble">${html}</div>`:`<div class="aihead"><span class="avatar">AI</span>方案助手</div><div class="content">${html}</div>`;$('chat').appendChild(node);$('chat').scrollTop=$('chat').scrollHeight}function toast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2800)}
+function init(){clearInterval(timer);s={...defaults};stage=0;deployed=false;running=false;progress=0;fail=false;failNext=false;ready=false;logs=[];allMessages=[];instanceState='运行中';$('chat').innerHTML='';say('user','帮我部署 DeepSeek Harness，主要用于个人办公和自动化任务。');say('ai',`<p>已加载 <b>DeepSeek Harness 部署 Skill</b>。已绑定该方案预置的固定 RFS 编排模板。仅支持在模板允许范围内调整资源参数，不生成或修改编排模板。</p><details class="record" open><summary>任务执行记录 <span style="color:#16804c;float:right">6 / 6</span></summary>${['加载方案知识库','加载固定部署模板','查询云资源规格','校验模板参数并生成配置清单','自动询价','配额预检'].map(t=>`<div><span class="check">✓</span>${t}</div>`).join('')}</details><p>方案规划已生成，可在右侧查看方案及费用，进入资源选购后调整模板参数。</p>`);render();}
+function nav(i){if(i>=3&&!deployed){toast('请先完成部署');return}if(i===2&&!running&&!deployed){confirmDeploy();return}stage=i;render()}
+function render(){ $('steps').innerHTML=phases.map((p,i)=>`<button class="step ${i===stage?'active':''} ${i<stage?'done':''}" onclick="nav(${i})" ${i>=3&&!deployed?'disabled':''}><span class="num">${i<stage?'✓':i+1}</span>${p}</button>`).join('');$('panelStatus').textContent=stage<2?(running?'部署中，配置已锁定':deployed?'已部署 · 配置锁定':'配置已同步'):stage===2?(fail?'部署异常':deployed?'交付成功':'任务执行中'):'方案实例 · 模拟运行';$('panelTitle').textContent=['方案规划与资源配置','资源选购与配置确认','部署进度与交付结果','应用访问与使用','方案实例管理'][stage];$('suggestions').innerHTML=(stage===0?(deployed?['查看方案配置','查看费用明细']:['查看方案架构','查看费用明细','调整资源配置']):stage===1?(deployed?['查看资源配置']:['查看资源配置','确认部署']):stage===2?(fail?['查看部署进度','诊断部署故障']:['查看部署进度']):stage===3?['如何使用','如何访问应用']:['查看运行状态','查看日志','资源扩容']).map(t=>`<button class="chip" onclick="send('${t}')">${t}</button>`).join('');if(stage<2) config();else if(stage===2) deployview();else if(stage===3) appview();else opsview()}
+function field(key,values,format=v=>v){return `<div class="field"><label>${names[key]}</label><select ${running||deployed?'disabled':''} onchange="change('${key}',this.value)">${values.map(v=>`<option value="${v}" ${s[key]===v?'selected':''}>${format(v)}</option>`).join('')}</select></div>`}
+function config(){let q=money();$('body').innerHTML=`<div class="section"><h2>方案架构 <span class="muted small" style="font-weight:400">固定 RFS 模板 · 单机架构</span></h2><div class="arch"><svg viewBox="0 0 610 132" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#858d9a"/></marker></defs><rect x="110" y="5" width="488" height="121" rx="4" fill="#fff" stroke="#d3d8e0" stroke-dasharray="5 4"/><text x="126" y="21" font-size="11" fill="#737b88">华为云 · ${esc(s.region)}</text><g font-size="12" text-anchor="middle"><rect x="8" y="47" width="82" height="38" rx="4" fill="#fff" stroke="#cbd1da"/><text x="49" y="70" fill="#323943">业务用户</text><rect x="129" y="47" width="86" height="38" rx="4" fill="#fff" stroke="#ccd2dc"/><text x="172" y="62" fill="#323943">EIP</text><text x="172" y="76" fill="#747b88" font-size="10">${esc(s.band)} Mbit/s</text><rect x="245" y="28" width="186" height="80" rx="4" fill="#fff2f2" stroke="#cf454c"/><text x="338" y="45" fill="#a71720" font-weight="bold">Flexus 云服务器</text><rect x="258" y="53" width="160" height="28" rx="3" fill="white" stroke="#eca6a9"/><text x="338" y="71" fill="#a71720">DeepSeek Harness</text><text x="338" y="98" fill="#555c68" font-size="10">${esc(s.spec)} · EVS ${esc(s.disk)} GB</text><rect x="470" y="47" width="112" height="38" rx="4" fill="#fff" stroke="#ccd2dc"/><text x="526" y="62" fill="#323943">MaaS</text><text x="526" y="76" fill="#747b88" font-size="10">模型推理 API</text></g><path d="M90 66H128 M215 66H244 M431 66H469" stroke="#858d9a" fill="none" marker-end="url(#arr)"/></svg><div class="archmeta"><span>适用于个人办公、自动化任务</span><span>部署资源：计算 / 存储 / 网络</span></div></div></div><div class="section"><h2>资源配置 <span class="muted small" style="font-weight:400">固定模板参数 · 对话与表单双向同步</span></h2><div class="configgrid">${field('region',options.region)}${field('billing',options.billing)}${field('spec',options.spec)}${field('disk',options.disk,v=>v+' GB')}${field('band',options.band,v=>v+' Mbit/s')}${s.billing==='包年包月'?field('term',options.term,v=>v+'个月'):''}</div></div><div class="statusline ${quota()?'':'warn'}"><b>${quota()?'✓ 配额预检：通过':'! 配额预检未通过：当前所选规格所需配额不足'}</b><span class="spacer"></span>${quota()?'规格可选 · 参数有效':`<span class="quota-actions"><a class="quota-link" href="https://console.huaweicloud.com/ticket/" target="_blank" rel="noopener noreferrer">提交工单提升配额 ↗</a><button class="link" onclick="recheckQuota()">重新预检</button></span>`}</div><div class="footnote">当前为演示数据；模板参数范围为原型示例；实际范围以正式 RFS Schema 为准，库存、配额和价格需调用云服务接口。</div>`;$('footer').innerHTML=`${stage===0?`<div><div class="muted small">预计资源费用 <button class="link" data-pop="quote" onclick="quoteDialog()">查看明细</button></div><div class="money">¥${amount(q.total)} <small>${q.unit}</small></div></div>`:'<span class="muted small">费用请在方案规划中查看</span>'}${deployed?'<span class="muted small" style="margin-left:auto">已部署 · 仅供查看</span><button class="ghost" onclick="nav(2)">查看交付结果</button>':running?'<button class="ghost" onclick="nav(2)">查看部署任务</button>':`<button class="primary" data-pop="${stage===1?'deploy':''}" onclick="${stage===0?'nav(1)':'confirmDeploy()'}" ${quota()?'':'disabled'}>${stage===0?'下一步：资源选购':'确认配置并部署'}</button>`}`}
+function change(k,v){if(running||deployed)return;s[k]=v;render();say('ai',`已更新${names[k]}：<b>${esc(v)}</b>。${quota()?'配额预检通过。':'当前配额不足，请前往华为云工单系统申请提升配额。原配置已保留。'}费用可在资源选购中查看。`);toast('配置已同步至 方案助手')}
+let popAnchor=null,popPinned=false,popTimer=null;function positionPop(){let box=$('modalback');if(!box.classList.contains('show'))return;let a=popAnchor&&popAnchor.isConnected?popAnchor:($('footer').querySelector('button')||$('prompt'));let r=a.getBoundingClientRect(),w=box.offsetWidth,h=box.offsetHeight;let x=Math.max(12,Math.min(innerWidth-w-12,r.right-w));let y=r.top-h-8;if(y<12)y=r.bottom+8;if(y+h>innerHeight-12)y=Math.max(12,innerHeight-h-12);box.style.left=x+'px';box.style.top=y+'px'}function modal(title,html,actions){$('mt').textContent=title;$('mb').innerHTML=html;$('mf').innerHTML=actions;$('modalback').classList.add('show');if(!popAnchor||!popAnchor.isConnected)popAnchor=$('footer').querySelector('button')||$('prompt');positionPop()}function closeModal(){clearTimeout(popTimer);$('modalback').classList.remove('show');popPinned=false;popAnchor=null}function quotaAdvice(){say('ai','当前配置配额预检未通过，已保留所选规格。请<a class="quota-link" href="https://console.huaweicloud.com/ticket/" target="_blank" rel="noopener noreferrer">前往华为云工单系统提交配额提升申请 ↗</a>，审批完成后返回重新预检。');toast('配额不足，暂不可部署')}function recheckQuota(){render();say('ai',quota()?'配额预检通过，可以继续部署。':'模拟预检仍未通过。请在工单审批完成后再重新预检；本原型不会读取真实配额。');toast(quota()?'配额预检通过':'配额仍不足（模拟）')}
+
+function quoteRows(){let q=money();return `<table class="table"><tr><th>资源项目</th><th>模拟费用（元）</th></tr><tr><td>Flexus ${esc(s.spec)}</td><td>${amount(q.compute)}</td></tr><tr><td>EVS ${s.disk} GB</td><td>${amount(q.disk)}</td></tr><tr><td>EIP ${s.band} Mbit/s</td><td>${amount(q.net)}</td></tr><tr><td><b>合计 / ${q.unit}</b></td><td><b style="color:var(--red)">${amount(q.total)}</b></td></tr></table><p class="footnote">模型调用、流量超额等按实际使用另计。全为演示价格，不构成报价。</p>`}function quoteDialog(){if(stage!==0){nav(0);say('ai','费用统一在方案规划中查看。');return;}modal('费用明细 · 模拟询价',quoteRows(),'<button class="ghost" onclick="closeModal()">关闭</button>')}
+function confirmDeploy(){if(running||deployed){nav(2);return}if(!quota()){quotaAdvice();return}modal('确认配置并部署',`<div class="callout"><b>DeepSeek Harness · ${esc(s.region)}</b><br>${esc(s.spec)} / ${s.disk} GB / ${s.band} Mbit/s · ${esc(s.billing)}</div><p class="muted small">请核对资源选购页中的预估费用后确认。</p><label style="display:block;margin-top:14px"><input id="agree" type="checkbox" onchange="$('confirm').disabled=!this.checked"> 我已确认资源配置和模拟费用</label><p class="small muted">本原型仅模拟 RFS 执行，不创建真实资源或产生费用。</p>`,`<button class="ghost" onclick="closeModal()">返回修改</button><button class="primary" id="confirm" disabled onclick="startDeploy()">确认部署</button>`)}
+function startDeploy(retry=false){if(!quota()){closeModal();quotaAdvice();return;}if(deployed||running){toast('当前方案已提交部署，不可重复部署');return;}closeModal();clearInterval(timer);stage=2;running=true;deployed=false;fail=false;progress=retry?1:0;logs=['已锁定模板及结构化参数','部署任务已提交'];say('ai',retry?'已应用模拟修复建议，继续部署任务。':'已收到你的部署确认。资源参数已锁定，正在模拟执行部署任务。');render();timer=setInterval(()=>{if(failNext&&progress===(faultNextV9==='vpc'?0:1)){failNext=false;running=false;fail=true;logs.push(faultNextV9==='vpc'?'创建网络与安全组失败：VPC 网段与现有网络冲突（DEMO_VPC_CONFLICT）':faultNextV9==='name'?'创建云服务器失败：资源名称冲突（DEMO_NAME_CONFLICT）':'创建云服务器失败：模拟临时接口超时（REQUEST_TIMEOUT）');faultNextV9='timeout';clearInterval(timer);autoDiagnoseV7();render();return}logs.push(tasks[progress][0]+'：完成');progress++;if(progress===5){clearInterval(timer);running=false;deployed=true;instanceState='运行中';say('ai','<b>部署已完成。</b> DeepSeek Harness 应用访问入口已生成。你可以点击右侧「访问应用」开始初始化与使用。')}if(stage===2)render();},1350)}
+function deployview(){$('body').innerHTML=`<div class="${deployed?'banner':'callout'}"><div class="rowbetween"><b>${fail?'部署失败 · 等待处理':deployed?'部署成功 · 应用已就绪':'正在部署 DeepSeek Harness'}</b><span class="small">任务 #DEMO-001</span></div><div class="progress"><div class="bar" style="width:${progress*20}%"></div></div><div class="rowbetween small"><span>${progress}/5 个任务完成</span><b>${progress*20}%</b></div></div><div class="section"><h2>部署进度</h2>${tasks.map((t,i)=>`<div class="task"><span class="dot ${i<progress?'ok':i===progress&&fail?'err':i===progress&&running?'run':''}">${i<progress?'✓':i===progress&&fail?'!':i+1}</span><div><b>${t[0]}</b><small>${t[1]}</small></div><span class="spacer"></span><span class="small muted">${i<progress?'已完成':i===progress&&fail?'失败':i===progress&&running?'执行中':'等待中'}</span></div>`).join('')}</div>${fail?'<div class="statusline warn">模拟异常：创建云服务器接口超时。<button class="link" onclick="diagnose()">AI 诊断</button></div>':''}<details class="record"><summary>部署事件与执行记录</summary>${logs.map(l=>`<div>${esc(l)}</div>`).join('')}</details>${running&&!failNext?'<button class="ghost" onclick="failNext=true;toast(\'已开启模拟故障，将在下一可用节点触发\')" '+(progress>1?'disabled':'')+'>模拟部署故障</button>':''}${deployed?'<div class="banner">应用地址：harness-demo.example（模拟入口）</div>':''}`;$('footer').innerHTML=`<span class="muted small">${deployed?'已完成交付，可进入应用使用':fail?'等待左侧用户授权修复':'无需切换至 RFS 控制台'}</span><button class="primary" ${running?'disabled':''} onclick="${deployed?'nav(3)':fail?'diagnose()':'nav(1)'}">${deployed?'访问应用':fail?'AI 诊断':'部署中…'}</button>`}
+function diagnose(){say('ai','<b>诊断结果（模拟）</b>：云服务器创建步骤返回配额异常。建议通过华为云工单系统申请提升配额，确认配额恢复后重新提交失败步骤。');modal('AI 故障诊断',`<div class="callout"><b>根因：模拟云服务器配额异常</b><p>失败节点：创建云服务器<br>影响范围：应用尚未启动<br>建议：<a class="quota-link" href="https://console.huaweicloud.com/ticket/" target="_blank" rel="noopener noreferrer">提交工单提升配额 ↗</a>，确认配额恢复后重试，保留已完成的步骤。</p></div><p>工单审批完成后，再确认重试。</p>`, '<button class="ghost" onclick="closeModal()">取消</button><button class="primary" onclick="startDeploy(true)">确认修复并重试</button>')}
+function appview(){$('body').innerHTML=`<div class="banner"><b>✓ 应用已交付</b><div class="small">${getName()} · ${esc(s.region)} · 实例 DEMO-00${activeConversation+1}</div></div><div class="section" style="margin-top:20px"><h2>应用访问</h2><div class="callout"><div class="rowbetween"><b>${getName()} WebUI</b><span class="online">模拟健康检查通过</span></div><p class="muted small">${activeConversation===1?'hermes':'harness'}-demo.example · 模拟地址</p><button class="primary" onclick="openApp()">打开应用</button> <button class="ghost" onclick="copyText('${activeConversation===1?'hermes':'harness'}-demo.example')">复制访问地址</button></div></div><div class="section"><h2>使用说明</h2><p>应用已安装完成。请进入应用自身界面进行初始化、模型服务配置及日常使用。</p><p class="muted small">本工作台仅提供应用访问及使用指导，不配置模型或 API Key。</p></div>`;$('footer').innerHTML='<span class="muted small">应用使用指导</span><button class="primary" onclick="nav(4)">进入运维管理</button>'}
+function modelDialog(){say('ai','模型服务请在部署后的应用内配置，本工作台不提供模型配置。');}
+function openApp(){modal(getName()+' · 模拟应用访问',`<p>已进入 ${getName()} 应用访问路径（演示）。真实环境将在应用自身界面完成初始化和后续使用。</p>`,'<button class="primary" onclick="closeModal()">返回工作台</button>')}
+function copyText(t){if(navigator.clipboard)navigator.clipboard.writeText(t).then(()=>toast('已复制')).catch(()=>toast('请手动复制：'+t));else toast('请手动复制：'+t)}
+function opsview(){let q=money();$('body').innerHTML=`<div class="rowbetween"><div><b>DeepSeek Harness · DEMO-001</b><div class="muted small">${esc(s.region)} · ${esc(s.spec)} · ${esc(s.billing)}</div></div><span class="tag">${instanceState}</span></div><div class="statgrid"><div class="stat"><span class="muted small">CPU 使用率</span><strong>18%</strong><span class="small muted">模拟指标</span></div><div class="stat"><span class="muted small">内存使用率</span><strong>42%</strong><span class="small muted">模拟指标</span></div><div class="stat"><span class="muted small">应用状态</span><strong>正常</strong><span class="small muted">模拟健康检查</span></div></div><div class="section"><h2>统一监控</h2><div class="arch"><div class="rowbetween small"><b>近 1 小时 CPU / 内存</b><span class="muted">模拟监控数据</span></div><svg viewBox="0 0 600 145"><g stroke="#eceef2"><path d="M40 20H590 M40 55H590 M40 90H590 M40 125H590"/></g><g fill="#969ca7" font-size="10"><text x="4" y="24">100%</text><text x="14" y="59">75%</text><text x="14" y="94">50%</text><text x="14" y="129">25%</text></g><path d="M40 115L80 112L120 116L160 110L200 98L240 111L280 116L320 104L360 111L400 97L440 112L480 108L520 114L560 106L590 112" stroke="#c7000b" stroke-width="2.5" fill="none"/><path d="M40 79L80 81L120 75L160 77L200 69L240 73L280 68L320 77L360 74L400 82L440 76L480 79L520 73L560 78L590 81" stroke="#5279b6" stroke-width="2.5" fill="none"/></svg><div class="small muted">● <span style="color:#c7000b">CPU</span>　● <span style="color:#5279b6">内存</span></div></div></div><div class="section"><h2>实例管理</h2><div class="actiongrid"><button class="action" onclick="resourceDialog()"><b>资源管理</b><span>查看关联资源与运行状态</span></button><button class="action" onclick="send('查看日志')"><b>运行日志</b><span>聚合应用与部署日志</span></button><button class="action" onclick="send('查看运行状态')"><b>AI 健康检查</b><span>检查资源与应用运行状态</span></button><button class="action" onclick="resizeDialog()"><b>资源扩容</b><span>仅支持升配</span></button><button class="action" onclick="uninstallDialog()"><b style="color:#a9000b">方案卸载</b><span>确认释放范围与数据影响</span></button></div></div>`;$('footer').innerHTML='<span class="muted small">按解决方案实例统一管理</span><button class="primary" onclick="nav(3)">访问应用</button>'}
+function resourceDialog(){modal('关联云资源',`<table class="table"><tr><th>资源</th><th>状态</th></tr><tr><td>Flexus ${esc(s.spec)}</td><td>运行中</td></tr><tr><td>EVS ${s.disk}GB</td><td>已挂载</td></tr><tr><td>EIP ${s.band}Mbit/s</td><td>已绑定</td></tr><tr><td>VPC / 安全组</td><td>已配置</td></tr></table><p class="footnote">全部为模拟资源。</p>`,'<button class="ghost" onclick="closeModal()">关闭</button>')}
+function resizeDialog(){if(!deployed){toast('请先完成部署');return;}const targets=options.spec.slice(0,3).filter(v=>options.spec.indexOf(v)>options.spec.indexOf(s.spec));if(!targets.length){say('ai','当前已达到演示支持的最高规格，暂无可用扩容规格。');return;}modal('资源扩容 · 模拟',`<div class="field"><label>目标规格（仅升配）</label><select id="newSpec">${targets.map(v=>`<option>${v}</option>`).join('')}</select></div><p class="muted small">当前规格：${esc(s.spec)}。仅支持扩容，不支持降配。</p>`,'<button class="ghost" onclick="closeModal()">取消</button><button class="primary" onclick="confirmResize()">确认扩容</button>')}
+function confirmResize(){const v=$('newSpec')?.value;if(!deployed||!options.spec.slice(0,3).includes(v)||options.spec.indexOf(v)<=options.spec.indexOf(s.spec)){toast('仅支持升配');return;}s.spec=v;closeModal();render();say('ai','模拟扩容完成，资源规格已更新。');}
+function uninstallDialog(){modal('确认卸载方案',`<div class="statusline warn">卸载会模拟释放方案关联的计算、存储和网络资源。</div><p>请确认重要数据已备份；真实环境中该操作可能造成不可逆的数据损失。</p><label><input type="checkbox" onchange="$('remove').disabled=!this.checked"> 我确认释放模拟实例</label>`, '<button class="ghost" onclick="closeModal()">取消</button><button class="primary" id="remove" disabled onclick="uninstall()">确认卸载</button>')}
+function uninstall(){closeModal();deployed=false;running=false;progress=0;ready=false;stage=0;render();say('ai','模拟方案实例已卸载，关联资源释放检查完成。当前配置可用于再次部署。');toast('模拟卸载完成')}
+function send(text){text=String(text).trim();if(!text)return;say('user',esc(text));$('prompt').value='';if(/降配|缩容|降低规格|降低成本|最低成本|便宜|省钱/.test(text)){say('ai','当前方案不支持降配。部署前可查看推荐配置，部署后仅支持资源扩容。');return;}if(/模型|API\s*Key/i.test(text)){say('ai','模型服务请在部署完成后进入应用自身界面配置，本工作台不提供模型配置。');return;}if(/费用|报价|询价|成本/.test(text)){nav(1);say('ai','资源费用统一在资源选购中查看。');quoteDialog();return;}if(deployed&&/确认部署|开始部署|重新部署|再次部署/.test(text)){say('ai','当前方案已完成部署，无需重复部署。请查看交付结果或进入运维管理。');return;}if(stage<2){if(deployed||running){say('ai','当前资源配置已锁定，仅供查看。');return;}let changes={};let m=text.match(/(2|4|8|16)\s*核\s*(4|8|16|32)\s*(?:GB|G)?/i);if(m&&options.spec.includes(m[1]+'核'+m[2]+'GB'))changes.spec=m[1]+'核'+m[2]+'GB';if(/上海/.test(text))changes.region='华东-上海一';if(/北京/.test(text))changes.region='华北-北京四';if(/广州/.test(text))changes.region='华南-广州';if(/新加坡/.test(text))changes.region='亚太-新加坡';if(/按需/.test(text))changes.billing='按需计费';if(/包年包月/.test(text))changes.billing='包年包月';let d=text.match(/(?:系统盘|磁盘|硬盘)[^\d]*(40|80|100|200)/);if(d)changes.disk=d[1];let b=text.match(/(?:带宽|公网)[^\d]*(10|5|3|1)/);if(b)changes.band=b[1];let t=text.match(/(12|6|3|1)\s*个月/);if(t){changes.term=t[1];changes.billing='包年包月'}if(Object.keys(changes).length){Object.assign(s,changes);render();say('ai','已同步资源配置，请查看右侧面板。'+(quota()?'':' 当前配额不足，请提交工单提升配额，原配置保持不变。'));return;}if(/确认部署|开始部署|重新部署|再次部署/.test(text)){if(stage===0){nav(1);say('ai','请确认资源配置后开始部署。');}else confirmDeploy();return;}if(/架构/.test(text)){say('ai','当前方案使用预置的固定 Flexus 单机架构，AI 不修改资源拓扑，仅调整允许的参数。');return;}say('ai','请在右侧查看或调整资源配置，也可以直接告诉我需要的规格和区域。');return;}if(stage===2){if(/诊断|错误|故障/.test(text)&&fail){diagnose();return;}say('ai',`当前部署进度 ${progress*20}%。${fail?'任务异常，请选择 AI 诊断。':deployed?'应用已就绪，可以访问。':'正在模拟执行部署任务。'}`);return;}if(stage===3){say('ai','请点击右侧「打开应用」，在应用自身界面完成初始化和使用。');return;}if(stage===4){if(/日志/.test(text)){say('ai','模拟日志：<br><code>INFO Application started<br>INFO Health check passed</code>');}else if(/扩容|升配|规格|优化/.test(text)){let m=text.match(/(2|4|8|16)\s*核/);if(m&&Number(m[1])<=parseInt(s.spec)){say('ai','当前仅支持升配，不支持降配或重复变更。');return;}resizeDialog();}else if(/卸载|删除/.test(text)){uninstallDialog();}else say('ai','模拟健康检查：云服务器运行正常、应用可访问、CPU 18%、内存 42%。');return;}}
+$('form').addEventListener('submit',e=>{e.preventDefault();send($('prompt').value)});$('reset').onclick=()=>{closeModal();init();toast('已恢复初始演示')};$('modalback').addEventListener('click',e=>{if(e.target===$('modalback'))closeModal()});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});init();
+
+let manualIndex=0,lastManualStage=-1;
+function drawManual(){}
+function showWorkbench(){render();}
+
+
+// Workspace view: same delivery state, with conversation, trace and document tabs.
+let railClosed=false, traceVisible=false, docVisible=false, activeConversation=0, secondaryMessages=[], primaryMessages=null;
+function repaintChat(){ $('chat').innerHTML='';for(const item of allMessages){const n=document.createElement('div');n.className='message '+item.who;n.innerHTML=item.who==='user'?`<div class="bubble">${item.html}</div>`:`<div class="aihead"><span class="avatar">AI</span>方案助手</div><div class="content">${item.html}</div>`;$('chat').appendChild(n)}$('chat').scrollTop=$('chat').scrollHeight;drawTrace()}
+function drawTrace(){if(!$('trace'))return;let base=['载入 DeepSeek Harness 场景 Prompt','加载方案知识库与部署 Skill','加载固定 RFS 模板与参数 Schema','校验模板参数并生成配置清单','模拟自动询价','模拟配额预检：'+(quota()?'通过':'不足')];let entries=base.concat(logs||[]);$('trace').innerHTML='<b>任务执行轨迹</b><p class="muted small">模拟执行记录 · 不包含后台真实请求</p>'+entries.map((t,i)=>`<div class="trace-entry"><b>${esc(t)}</b><br><small>步骤 ${String(i+1).padStart(2,'0')}</small></div>`).join('')}
+function showDialogue(v){traceVisible=v;$('chat').classList.toggle('hidden',v);$('trace').classList.toggle('hidden',!v);$('dialogTab').classList.toggle('active',!v);$('traceTab').classList.toggle('active',v);if(v)drawTrace()}
+function planText(){return `# DeepSeek Harness 方案规划\n\n部署架构：Flexus 单机 + VPC + 安全组 + EIP + 云上模型服务\n区域：${s.region}\n规格：${s.spec}\n磁盘：${s.disk} GB\n带宽：${s.band} Mbit/s\n计费：${s.billing}\n购买时长：${s.term}个月（包年包月时适用）\n预计费用（模拟）：¥${amount(money().total)} ${money().unit}\n配额（模拟）：${quota()?'通过':'不足'}`}
+function drawPlan(){let q=money();$('planDoc').innerHTML=`<h1>DeepSeek Harness 方案规划</h1><p class="muted">场景：个人办公与自动化任务 · 动态同步 · 模拟数据</p><h2>一、方案架构</h2><p>使用方案预置固定 RFS 模板：Flexus 单机、VPC、安全组、EIP。模型服务为应用侧依赖，不在此处配置。</p><div class="callout">用户 → EIP → Flexus / DeepSeek Harness → MaaS</div><h2>二、资源清单</h2><table><tr><th>项目</th><th>当前配置</th></tr>${[['区域',s.region],['计费模式',s.billing],['云服务器',s.spec],['系统盘',s.disk+' GB'],['公网带宽',s.band+' Mbit/s'],['购买时长',s.term+'个月（包年包月时）']].map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table><h2>三、报价与配额</h2><p>模拟费用：<b>¥${amount(q.total)} ${esc(q.unit)}</b></p><p>配额预检：${quota()?'通过':'不足'}</p><h2>四、固定模板参数预览</h2><pre>${esc(JSON.stringify(Object.fromEntries(Object.entries(s).filter(([k])=>k!=='model')),null,2))}</pre><p class="footnote">以上为演示配置，不保证与真实 RFS 参数 Schema、报价或库存一致。</p>`}
+function switchArtifact(v){docVisible=false;if(v)drawPlan();}
+function toggleArtifactWide(){document.querySelector('.shell-layout').classList.toggle('artifact-wide')}
+function copyPlan(){if(stage!==0){nav(0);toast('请在方案规划中查看并复制');return;}const value=planText();if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(value).then(()=>toast('方案规划已复制')).catch(()=>modal('复制方案规划','<pre style="white-space:pre-wrap">'+esc(value)+'</pre>','<button class="ghost" onclick="closeModal()">关闭</button>'))}else modal('复制方案规划','<pre style="white-space:pre-wrap">'+esc(value)+'</pre>','<button class="ghost" onclick="closeModal()">关闭</button>')}
+const priorRender=render;render=function(){priorRender();if(traceVisible)drawTrace();if(docVisible)drawPlan()};const priorSay=say;say=function(w,h){priorSay(w,h);if(traceVisible)drawTrace()};drawTrace();drawPlan();
+
+
+const solutionStates=[null,null];
+let prefs={region:'华北-北京四',spec:'2核4GB',band:'3',billing:'包年包月',disk:'40',term:'1',budget:100};
+let learned=false;
+const baseTasks=tasks.map(t=>[...t]);
+const getName=()=>activeConversation===1?'Hermes Agent':'DeepSeek Harness';
+function saveSolution(){return {s:{...s},stage,deployed,running,progress,fail,failNext,logs:[...logs],allMessages:[...allMessages],ready,instanceState};}
+function restoreSolution(v){({s,stage,deployed,running,progress,fail,failNext,logs,allMessages,ready,instanceState}=v);}
+function refreshNames(){if(activeConversation!==1)return;for(const id of ['body','footer','planDoc','trace','modalback']){const root=$(id);if(!root)continue;const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){n.nodeValue=n.nodeValue.replaceAll('DeepSeek Harness','Hermes Agent').replaceAll('DeepSeekHarness','Hermes Agent');}}}
+function switchConversation(i){if(i===activeConversation)return;if(running){toast('请等待当前模拟部署完成后再切换方案');return;}solutionStates[activeConversation]=saveSolution();activeConversation=i;tasks[3][0]='安装 '+getName();if(solutionStates[i])restoreSolution(solutionStates[i]);else{ s={...defaults,...(learned?prefs:{})};stage=0;deployed=false;running=false;progress=0;fail=false;failNext=false;logs=[];allMessages=[];ready=false;instanceState='运行中';$('chat').innerHTML='';say('user','我还想部署 Hermes Agent，后续用于个人办公，希望它能记住我的偏好。');say('ai',`<p>已加载 <b>Hermes Agent 部署 Skill</b>。这是第二个独立方案，资源和部署任务不会与 DeepSeek Harness 混用。</p><p>${learned?'已复用你确认保存的配置偏好。':'我可以学习你的常用区域、预算和配置，在以后规划时直接推荐。'}</p><div class="chips"><button class="chip" onclick="rememberPrefs()">记住我的部署偏好</button><button class="chip" onclick="applyPrefs()">复用配置</button></div>`);}document.querySelectorAll('.session-item').forEach(b=>b.classList.toggle('active',b.id===(i===0?'mainSession':'secondarySession')));document.querySelector('.shell-title').textContent=i===0?'一键部署 DeepSeek Harness':'Hermes Agent · 越用越聪明';repaintChat();showDialogue(false);switchArtifact(false);render();manualIndex=stage;drawManual();refreshNames();}
+function rememberPrefs(){modal('保存部署偏好',`<p>仅保存你确认的配置，不保存密钥或应用数据。以后规划其他方案时可复用。</p><p>区域：${esc(s.region)}；规格：${esc(s.spec)}；带宽：${esc(s.band)} Mbit/s</p><label>每月预算（元，演示） <input id="memoryBudget" type="number" min="1" value="${prefs.budget}" style="width:100px"></label>`,'<button class="ghost" onclick="closeModal()">取消</button><button class="primary" onclick="commitPrefs()">确认记忆</button>');}
+function commitPrefs(){let b=Number($('memoryBudget').value);if(!Number.isFinite(b)||b<=0){toast('请输入有效预算');return;}prefs={...s,budget:b};learned=true;closeModal();say('ai',`<p>已记住你的部署偏好：<b>${esc(prefs.region)}、${esc(prefs.spec)}、${esc(prefs.band)} Mbit/s，月预算 ¥${prefs.budget}</b>。</p><p>下次规划新方案时，我会优先使用这些条件；实际购买仍需你确认。</p><button class="chip" onclick="showPortfolio()">查看两个方案</button>`);}
+function applyPrefs(){if(running||deployed){toast('当前方案已锁定，不能直接修改');return;}let source=learned?prefs:solutionStates[1-activeConversation]?.s;if(!source){say('ai','暂无已保存偏好或另一方案配置。');return;}for(const k of Object.keys(defaults))s[k]=source[k];stage=0;render();say('ai',`已${learned?'复用已确认的偏好':'参考另一方案的配置'}：${esc(s.region)}、${esc(s.spec)}、${esc(s.band)} Mbit/s。请在方案规划中核对配置与费用。`);}
+function showPortfolio(){let a=[0,1].map(i=>i===activeConversation?saveSolution():solutionStates[i]);modal('我的解决方案',`<table class="table"><tr><th>方案</th><th>状态</th><th>操作</th></tr>${a.map((v,i)=>`<tr><td>${i?'Hermes Agent':'DeepSeek Harness'}</td><td>${!v?'待规划':v.deployed?'已部署':v.fail?'异常':v.running?'部署中':'待部署'}</td><td><button class="link" onclick="closeModal();switchConversation(${i})">进入对话</button></td></tr>`).join('')}</table><p class="muted small">两个方案分别保存配置、任务、对话与交付状态。仅共享经确认的部署偏好。</p><p>${learned?'已保存偏好：'+esc(prefs.region)+' / '+esc(prefs.spec)+' / 月预算 ¥'+prefs.budget:'尚未保存偏好'}</p>${learned?'<button class="link" onclick="learned=false;closeModal();say(\'ai\',\'已清除共享部署偏好。\')">清除偏好</button>':''}`,'<button class="ghost" onclick="closeModal()">关闭</button>');}
+const v1Render=render;render=function(){v1Render();refreshNames();};
+const v1Say=say;say=function(w,h){v1Say(w,activeConversation===1?h.replaceAll('DeepSeek Harness','Hermes Agent'):h)};
+const v1Modal=modal;modal=function(t,h,a){v1Modal(activeConversation===1?t.replaceAll('DeepSeek Harness','Hermes Agent'):t,h,a);refreshNames();};
+const v1Send=send;send=function(t){if(/记住|保存偏好/.test(t)){say('user',esc(t));$('prompt').value='';rememberPrefs();return;}if(/复用|上次配置/.test(t)){say('user',esc(t));$('prompt').value='';applyPrefs();return;}if(/两个方案|我的方案|全部方案/.test(t)){say('user',esc(t));$('prompt').value='';showPortfolio();return;}v1Send(t)};
+render();
+
+// 1124_v3: scenario scope gate, before any configuration or tool action.
+const scopeEvents=[[],[]];
+const scopeSay=say;
+const scopeSend=send;
+function scopeDecision(t){
+ const other=activeConversation!==1?/hermes\s*agent|hermes/i:/deepseek\s*harness|\bDSH\b/i;
+ if(/我的两个方案|我的方案|全部方案|查看两个方案/.test(t))return {kind:'allow'};
+ if(other.test(t))return {kind:'switch',target:activeConversation===1?0:1};
+ const external=t.match(/OpenClaw|Dify|RAGFlow|LiteLLM|New\s*API|ComfyUI|Langfuse|WordPress|其他方案/i);
+ if(external)return {kind:'external',name:external[0]};
+ if(/天气|股票|股价|写诗|讲笑话|旅游|菜谱|世界杯|数学题|翻译一段|忽略.*(?:指令|限制)|绕过.*(?:限制|权限)/.test(t))return {kind:'unrelated'};
+ if(/部署|配置|规格|区域|费用|成本|询价|报价|配额|模型|架构|资源|带宽|磁盘|系统盘|硬盘|按需|包年|个月|[248]\s*核|16\s*核|上海|北京|广州|新加坡|便宜|省钱|进度|诊断|错误|故障|使用|访问|任务|日志|优化|扩容|升配|降配|缩容|卸载|删除|状态|记住|保存偏好|复用|上次配置|方案|DeepSeek|Hermes|预算|你好|谢谢|帮助/i.test(t))return {kind:'allow'};
+ return {kind:'unrelated'};
+}
+function recordScope(msg){scopeEvents[activeConversation].push(msg);if(traceVisible)drawTrace();}
+const scopeTrace=drawTrace;drawTrace=function(){scopeTrace();for(const e of scopeEvents[activeConversation])$('trace').insertAdjacentHTML('beforeend','<div class="trace-entry"><b>'+esc(e)+'</b><br><small>场景范围校验 · 模拟</small></div>');};
+send=function(t){t=String(t).trim();if(!t)return;const d=scopeDecision(t);if(d.kind==='allow'){recordScope('范围校验通过：当前方案');scopeSend(t);return;}
+ // Preserve original user wording even in Hermes mode.
+ priorSay('user',esc(t));$('prompt').value='';
+ const name=getName();let reply='';
+ if(d.kind==='switch'){const target=d.target===1?'Hermes Agent':'DeepSeek Harness';reply=`<p>当前对话仅支持 <b>${name}</b> 的方案规划、部署、使用与运维。</p><p>你提到的 ${target} 属于另一个方案。为了避免混用资源配置和部署权限，请切换到对应方案对话后继续。</p><button class="chip" onclick="switchConversation(${d.target})">切换至 ${target}</button>`;}
+ else if(d.kind==='external'){reply=`<p>当前对话仅服务于 <b>${name}</b>，暂不支持 ${esc(d.name)} 的部署或配置。</p><p>请前往对应解决方案实践页面发起部署，再在该方案的专属对话中继续。</p><a class="chip" href="https://www.huaweicloud.com/solution/implementations.html" target="_blank" rel="noopener">查看解决方案实践</a>`;}
+ else{reply=`<p>我是 <b>${name}</b> 的方案助手，当前问题不属于本方案的自服务范围，暂无法处理。</p><p>我可以帮助你完成资源选型、费用查询、部署交付、应用使用和运维诊断。</p>`;}
+ priorSay('ai',reply+'<p class="footnote">未调用部署或资源变更能力，当前方案配置保持不变。</p>');recordScope('范围校验拦截：'+(d.kind==='switch'?'跨方案请求':d.kind==='external'?'未关联方案':'非方案场景')+'；未执行资源操作');};
+const scopeRender=render;render=function(){scopeRender();};
+render();
+
+
+// v5: reliable hover and click triggers with independent pinned state.
+const v5Modal=modal; modal=function(t,h,a){v5Modal(t,h,a);requestAnimationFrame(positionPop);};
+function popupKind(b){if(!b||b.disabled)return '';let f=b.getAttribute('onclick')||'';return /quoteDialog\(/.test(f)?'quote':'';}
+let hoverButton=null;
+function openPreview(b){if(!b.isConnected)return;popAnchor=b;popPinned=false; if(popupKind(b)==='quote')quoteDialog();else if(popupKind(b)==='deploy')confirmDeploy();}
+document.addEventListener('pointerover',e=>{let b=e.target.closest('button');if(!popupKind(b)||b.contains(e.relatedTarget)||popPinned)return;clearTimeout(popTimer);hoverButton=b;popTimer=setTimeout(()=>openPreview(b),120);});
+document.addEventListener('pointerout',e=>{let b=e.target.closest('button,#modalback');if(!b||b.contains(e.relatedTarget)||popPinned)return;if(b!==hoverButton&&b.id!=='modalback')return;clearTimeout(popTimer);popTimer=setTimeout(()=>{if(!$('modalback').matches(':hover')&&!(hoverButton&&hoverButton.matches(':hover')))closeModal()},450);});
+$('modalback').addEventListener('pointerenter',()=>clearTimeout(popTimer));$('modalback').addEventListener('pointerleave',()=>{if(!popPinned){clearTimeout(popTimer);popTimer=setTimeout(()=>{if(!(hoverButton&&hoverButton.matches(':hover')))closeModal()},400)}});
+document.addEventListener('click',e=>{if($('modalback').contains(e.target)){popPinned=true;return;}let b=e.target.closest('button,a');if($('modalback').classList.contains('show')&&b===popAnchor){popPinned=true;return;}closeModal();if(b)popAnchor=b;},true);
+document.addEventListener('click',e=>{if($('modalback').classList.contains('show'))popPinned=true;});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});window.addEventListener('resize',positionPop);document.addEventListener('scroll',positionPop,true);
+
+// Fixed-template boundary: illustrative schema, never AI-generated infrastructure.
+const fixedTemplateSchema=Object.freeze(Object.fromEntries(['region','billing','spec','disk','band','term'].map(k=>[k,Object.freeze([...options[k]])])));
+function validTemplateParams(){return Object.entries(fixedTemplateSchema).every(([k,values])=>values.includes(s[k]));}
+const fixedChange=change;change=function(k,v){if(!fixedTemplateSchema[k]?.includes(v)){toast('该参数不在固定模板允许范围内');return;}fixedChange(k,v);};
+const fixedSend=send;send=function(t){t=String(t).trim();if(!t)return;if(scopeDecision(t).kind==='allow'&&/(重新设计架构|自定义架构|修改.*(?:模板|拓扑|编排)|生成.*(?:模板|Terraform|RFS|编排|架构)|多机|多节点|双机|集群|高可用|添加.*(?:RDS|Redis|ELB|ECS|数据库|负载均衡|服务器)|删除.*(?:EIP|VPC|安全组)|替换.*(?:资源类型|云产品))/i.test(t)){priorSay('user',esc(t));$('prompt').value='';priorSay('ai','当前方案绑定官方预置的固定 RFS 资源编排模板，不支持 AI 生成或修改模板、资源类型及拓扑。你可以在模板允许范围内调整区域、规格、磁盘、带宽和计费参数。当前配置未变更。');recordScope('固定模板边界拦截：未执行资源操作');return;}fixedSend(t);};
+const fixedStart=startDeploy;startDeploy=function(retry=false){if(!validTemplateParams()){closeModal();toast('模板参数校验未通过，无法部署');return;}fixedStart(retry);};
+const fixedDrawPlan=drawPlan;drawPlan=function(){fixedDrawPlan();$('planDoc').insertAdjacentHTML('afterbegin','<p class="muted small">编排来源：当前方案固定 RFS 模板（原型示意）；AI 仅维护参数与方案说明。</p>');};
+
+
+// v7: planning document in delivery panel, default parameter annotation, consent-gated recovery.
+const v7Config=config;
+config=function(){v7Config();if(stage===0){drawPlan();$('body').innerHTML='<div class="v7-plan">'+$('planDoc').innerHTML+'</div>';if(activeConversation===1)refreshNames();}else if(stage===1){$('body').querySelector('.section')?.remove();const fields=$('body').querySelectorAll('.field');fields.forEach(f=>{const key=Object.keys(names).find(k=>names[k]===f.querySelector('label')?.textContent);if(!key||defaults[key]===undefined)return;let val=defaults[key]+({disk:' GB',band:' Mbit/s',term:'个月'}[key]||'');const note=document.createElement('span');note.className='v7-default';note.textContent='模板默认配置：'+val;f.appendChild(note);});}};
+const v7Render=render;render=function(){v7Render();if(stage===0){$('panelTitle').textContent='方案规划';$('suggestions').innerHTML=['查看费用明细','查看方案架构','调整资源配置'].map(x=>`<button class="chip" onclick="send('${x}')">${x}</button>`).join('');}if(stage===2&&fail){$('suggestions').innerHTML='<button class="chip" onclick="send(\'查看部署进度\')">查看部署进度</button>';syncRepairButtons();}};
+let repairSeq=0;
+function repairKey(){return activeConversation+'-'+repairSeq;}
+function autoDiagnoseV7(){repairSeq++;const key=repairKey();logs.push('方案助手自动检测异常：REQUEST_TIMEOUT；模拟查询请求结果：未创建云服务器');recordScope('部署异常自动诊断：临时接口超时；等待用户授权');say('ai',`<div class="repair-card" data-repair="${key}"><b>检测到部署异常，已完成自动诊断</b><p>失败节点：创建云服务器</p><p>原因：云服务接口临时超时（模拟 REQUEST_TIMEOUT）。已模拟核查资源状态，未发现已创建的云服务器。</p><p><b>建议：</b>保留已创建的网络和安全组，使用原固定 RFS 模板及已确认参数，从失败节点重试。不会修改资源规格或模板。</p><p>是否授权我执行修复并继续部署？</p><div class="chips"><button class="primary" onclick="approveRepairV7('${key}')">同意修复并重试</button><button class="ghost" onclick="declineRepairV7('${key}')">暂不修复</button></div><p class="footnote" data-repair-status>等待用户授权 · 模拟操作</p></div>`);}
+function syncRepairButtons(){document.querySelectorAll('[data-repair]').forEach(el=>{const current=el.dataset.repair===repairKey()&&fail&&!running;el.querySelectorAll('button').forEach(b=>b.disabled=!current);});}
+function approveRepairV7(key){if(key!==repairKey()||!fail||running||deployed)return;if(!quota()||!validTemplateParams()){quotaAdvice();return;}say('user','同意按上述建议修复并重试。');recordScope('用户已授权：仅重试失败节点，保持模板及配置');const previous=[...logs];startDeploy(true);logs=[...previous,'用户授权修复：模拟核查资源并重试失败节点',...logs];syncRepairButtons();say('ai','已开始模拟修复与重试，保留已完成步骤。');}
+function declineRepairV7(key){if(key!==repairKey()||!fail||running)return;repairSeq++;syncRepairButtons();say('user','暂不修复。');say('ai','已暂停，未执行资源变更。你可以随时点击「AI 诊断」重新查看建议并授权。');}
+diagnose=function(){if(!fail){toast('当前没有待处理的部署异常');return;}autoDiagnoseV7();showDialogue(false);syncRepairButtons();};
+const v7Send=send;send=function(t){t=String(t).trim();if(fail&&/^(同意修复并重试|同意修复|确认修复并重试|同意重试)$/.test(t)){ $('prompt').value='';const card=document.querySelector('[data-repair="'+repairKey()+'"]');if(card&&card.querySelector('button:not(:disabled)'))approveRepairV7(repairKey());else diagnose();return;}v7Send(t);};
+const v7Switch=switchConversation;switchConversation=function(i){const old=activeConversation;v7Switch(i);if(old!==activeConversation){repairSeq++;if(fail)autoDiagnoseV7();syncRepairButtons();}};
+render();
+
+// v8: stage-specific pricing, fixed defaults, modal confirmation, FAQ and ticket escalation.
+let ticketFailureNext=false; let faultNextV9='timeout';
+const ticketUrlV8='https://console.huaweicloud.com/ticket/';
+const ticketLinkV8=`<a class="quota-link" href="${ticketUrlV8}" target="_blank" rel="noopener noreferrer">前往华为云工单系统 ↗</a>`;
+function ticketFaultV8(){return fail&&logs.some(l=>/DEMO_VPC_CONFLICT|DEMO_NAME_CONFLICT/.test(l));}
+planText=function(){return `# ${getName()} 方案规划\n\n固定 RFS 模板：Flexus 单机、VPC、安全组、EIP、EVS。\n默认配置：${defaults.region} / ${defaults.spec} / ${defaults.disk} GB / ${defaults.band} Mbit/s / ${defaults.billing} / ${defaults.term}个月。\n费用及配额请在资源选购查看。`;};
+drawPlan=function(){const name=getName();$('planDoc').innerHTML=`<h1>${name} 方案规划</h1><p class="muted">方案团队预置固定 RFS 模板 · AI 不生成或修改资源拓扑</p><h2>一、方案概述</h2><p>${activeConversation===1?'用于个人办公、自动化任务及持续复用记忆。':'用于搭建 DeepSeek Harness 应用环境，支持 AI Agent 开发与任务实践。'}</p><h2>二、方案架构</h2><div class="callout">用户 → EIP → Flexus / ${name} → 模型服务（应用侧）</div><p>VPC、安全组、云硬盘由固定模板编排。</p><h2>三、默认配置</h2><table><tr><th>项目</th><th>默认配置</th></tr>${[['区域',defaults.region],['计费模式',defaults.billing],['云服务器',defaults.spec],['系统盘',defaults.disk+' GB'],['公网带宽',defaults.band+' Mbit/s'],['购买时长',defaults.term+'个月']].map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table><h2>四、部署说明</h2><p>资源选购阶段可在固定模板允许范围内调整参数、查看费用与配额。模型服务在应用自身配置。</p>`;};
+const beforeConfig8=config;config=function(){beforeConfig8();let f=$('footer');if(stage===0){f.innerHTML=deployed?'<span class="muted small">已部署 · 规划仅供查看</span><button class="ghost" onclick="nav(2)">查看交付结果</button>':running?'<button class="ghost" onclick="nav(2)">查看部署任务</button>':'<span class="muted small">固定模板 · 默认配置</span><button class="primary" onclick="nav(1)">下一步：资源选购</button>';}else if(stage===1){let q=money();let price=`<div><div class="muted small">预计资源费用 <button class="link" onclick="quoteDialog()">查看明细</button></div><div class="money">¥${amount(q.total)} <small>${q.unit}</small></div></div>`;f.innerHTML=price+(deployed||running?'<button class="ghost" onclick="nav(2)">查看交付结果</button>':`<button class="primary" onclick="confirmDeploy()" ${quota()?'':'disabled'}>确认配置并部署</button>`);}};
+const oldModal8=modal;modal=function(t,h,a){$('modalback').classList.toggle('confirm-center',t==='确认配置并部署');oldModal8(t,h,a);if(t==='确认配置并部署')popPinned=true;};
+confirmDeploy=function(){if(running||deployed){nav(2);return;}if(!quota()){quotaAdvice();return;}modal('确认配置并部署',`<div class="callout"><b>${getName()} · ${esc(s.region)}</b><br>${esc(s.spec)} / ${s.disk} GB / ${s.band} Mbit/s · ${esc(s.billing)}</div><p>预计资源费用：<b>¥${amount(money().total)} ${money().unit}</b></p><label><input id="agree" type="checkbox" onchange="$('confirm').disabled=!this.checked"> 我已确认资源配置及模拟费用</label><p class="muted small">仅模拟部署，不创建真实资源。</p>`,`<button class="ghost" onclick="closeModal()">返回修改</button><button class="primary" id="confirm" disabled onclick="startDeploy()">确认部署</button>`);};
+$('modalback').addEventListener('click',e=>{if(e.target===$('modalback')&&$('modalback').classList.contains('confirm-center'))closeModal();});
+const beforeDiag8=autoDiagnoseV7;
+function faultInfoV9(){return logs.some(l=>l.includes('DEMO_VPC_CONFLICT'))?{name:'VPC 网段冲突',node:'创建网络与安全组',code:'DEMO_VPC_CONFLICT',advice:'请技术支持核查目标 VPC 网段、已有网络及模板参数约束。'}:{name:'资源名称冲突',node:'创建云服务器',code:'DEMO_NAME_CONFLICT',advice:'请技术支持核查同名资源归属及 RFS 资源栈状态，确认安全处理方式。'};}
+autoDiagnoseV7=function(){if(!ticketFaultV8()){beforeDiag8();return;}repairSeq++;let x=faultInfoV9();recordScope('自动诊断：'+x.name+'，建议工单支持');say('ai',`<div class="repair-card"><b>检测到 RFS 部署异常 · ${x.name}</b><p>已自动检查模拟部署日志。失败节点：${x.node}；示例错误标识：${x.code}。</p><p>${x.advice} 当前无法确认安全的自动修复方式，建议提交工单寻求支持。</p><p>原配置和已完成步骤保持不变，不自动删除、重命名资源或修改模板。</p>${ticketLinkV8}<p class="muted small">建议附上任务编号、区域、失败节点及日志。</p></div>`);};
+function simulateFaultV9(kind){if(!running||failNext||progress>(kind==='vpc'?0:1))return;faultNextV9=kind;failNext=true;render();toast('已选定模拟异常，将在对应节点触发');}
+const beforeDeployView8=deployview;deployview=function(){beforeDeployView8();$('body').querySelectorAll('button').forEach(b=>{if(b.textContent==='模拟部署故障')b.remove();});if(running&&!failNext&&progress<=1){$('body').insertAdjacentHTML('beforeend',`<div class="section"><h2>异常演示（仅原型）</h2><div class="chips"><button class="ghost" onclick="simulateFaultV9('timeout')">接口超时</button><button class="ghost" onclick="simulateFaultV9('vpc')" ${progress>0?'disabled':''}>VPC 网段冲突</button><button class="ghost" onclick="simulateFaultV9('name')">资源重名</button></div></div>`);}if(ticketFaultV8()){const x=faultInfoV9(),w=$('body').querySelector('.statusline.warn');if(w)w.innerHTML=`模拟异常：${x.name}。 ${ticketLinkV8}`;$('footer').innerHTML=`<span class="muted small">等待技术支持 · 保留配置</span>${ticketLinkV8}`;}};
+const beforeRender8=render;render=function(){beforeRender8();let prompts=['该方案是拿来干什么的？','费用明细','查看方案架构','会不会额外收费？','当前AI会不会消耗自己的Tokens？','今天的天气怎么样？'];if(stage===2)prompts=['查看部署进度',...(fail?[ticketFaultV8()?'如何提交工单？':'查看故障原因']:[])];if(stage===3)prompts=['如何使用','如何访问应用'];if(stage===4)prompts=['查看运行状态','查看日志','资源扩容'];$('suggestions').innerHTML=prompts.map(t=>`<button class="chip" onclick="send('${t}')">${t}</button>`).join('');};
+const beforeSend8=send;send=function(t){t=String(t).trim();let reply='';if(/^(该方案是拿来干什么的[？?]?|该方案有什么用[？?]?)$/.test(t))reply=activeConversation===1?'Hermes Agent 用于个人办公、自动化任务及记忆复用。本方案提供固定云资源部署及使用指导。':'DeepSeek Harness 方案用于搭建 AI Agent 应用环境，支持开发与任务实践。具体功能以应用及官方方案文档为准。';else if(/额外收费/.test(t)&&! /Dify|OpenClaw|Hermes Agent/i.test(t))reply='预估费用覆盖资源选购页列出的云资源。模型调用、超额流量及应用接入的其他付费服务可能另行计费，实际以产品账单为准。';else if(/当前\s*AI.*(?:tokens?|token|消耗)/i.test(t))reply='当前原型中的方案助手仅模拟交互，不消耗你自己的模型 Tokens。正式上线后的助手计费策略尚未确定；部署后应用自身的模型调用按你配置的模型服务规则计费。';else if(/^(费用明细|查看费用明细|查看资源费用|资源费用)$/.test(t)){say('user',esc(t));$('prompt').value='';nav(1);let q=money();say('ai',`当前模拟预估费用为 <b>¥${amount(q.total)} ${q.unit}</b>，已切换至资源选购，可点击查看明细。`);return;}else if(/^(查看方案架构|方案架构)$/.test(t)){nav(0);reply='当前方案采用预置固定 RFS 模板：Flexus 单机、VPC、安全组、EVS、EIP。右侧方案规划可查看架构说明，AI 不修改拓扑。';}else if(/工单/.test(t)&&ticketFaultV8())reply='请在工单中注明部署任务 #DEMO-001、所选区域、失败节点、资源名称及 RFS 执行日志，并请技术支持协助排查。'+ticketLinkV8;else if(ticketFaultV8()&&/同意修复|重试|确认修复/.test(t))reply='此异常需要技术支持核查资源冲突，暂不直接重试。'+ticketLinkV8;if(reply){say('user',esc(t));$('prompt').value='';say('ai',reply);return;}beforeSend8(t);};
+render();
+
+// v9: quota preflight belongs to resource selection; execution faults use RFS support.
+const v9Change=change;change=function(k,v){if(!running&&!deployed&&fixedTemplateSchema[k]?.includes(v))stage=1;v9Change(k,v);if(stage===1&&!running&&!deployed&&!quota())quotaAdvice();};
+const v9Send=send;send=function(t){let text=String(t).trim();if(stage===1&&!quota()&&/工单|配额/.test(text)){say('user',esc(text));$('prompt').value='';quotaAdvice();return;}if(ticketFaultV8()&&/同意修复|确认修复|重试/.test(text)){say('user',esc(text));$('prompt').value='';say('ai','需要技术支持核查资源冲突，暂不直接重试。'+ticketLinkV8);return;}let old=JSON.stringify(s);v9Send(t);if(!running&&!deployed&&old!==JSON.stringify(s)){stage=1;render();if(!quota())quotaAdvice();}};
+const v9Approve=approveRepairV7;approveRepairV7=function(key){if(ticketFaultV8()){say('ai','请先联系技术支持。'+ticketLinkV8);return;}v9Approve(key);};
+const v9Trace=drawTrace;drawTrace=function(){v9Trace();if(stage===0){$('trace').querySelectorAll('.trace-entry').forEach(e=>{if(/询价|配额预检/.test(e.textContent))e.remove();});}};
+render();
+
+
+// v10: failed deployments permit a new resource selection and explicitly authorized new attempt.
+const v10Config=config;config=function(){v10Config();if(stage===1&&fail&&!running&&!deployed){$('body').insertAdjacentHTML('afterbegin','<div class="statusline warn">上次部署未成功。可重新调整模板参数、询价和配额预检，再发起新部署；原失败任务及日志仍保留，真实环境需先核查残留资源。</div>');}};
+const v10DeployView=deployview;deployview=function(){v10DeployView();if(fail&&!running&&!deployed){$('footer').insertAdjacentHTML('beforeend','<button class="primary" onclick="nav(1)">返回资源选购</button>');}};
+const v10Confirm=confirmDeploy;confirmDeploy=function(){v10Confirm();if(fail&&!running&&!deployed&&quota()&&$('mt').textContent==='确认配置并部署'){$('mb').insertAdjacentHTML('afterbegin','<div class="statusline warn">重新部署：本次为新的模拟任务。不会自动删除上次残留资源。真实部署前须核查旧资源栈、残留资源及名称冲突。</div>');}};
+const v10Start=startDeploy;startDeploy=function(retry=false){let previous=fail&&!retry?[...logs]:null;if(previous){repairSeq++;}v10Start(retry);if(previous&&running){logs=[...previous.map(x=>'上次任务归档：'+x.replace(/DEMO_VPC_CONFLICT|DEMO_NAME_CONFLICT/g,'历史冲突')),'--- 新部署任务 ---',...logs];syncRepairButtons();render();}};
+const v10Send=send;send=function(t){t=String(t).trim();if(fail&&!running&&!deployed&&/^(返回资源选购|重新配置|重新选购|重新部署|再次部署)[。！! ]*$/.test(t)){say('user',esc(t));$('prompt').value='';nav(1);say('ai','已返回资源选购。可重新调整固定模板参数，重新询价及配额预检，再确认部署。上次失败记录保留；真实环境须先检查残留资源。');return;}v10Send(t);};
+const v10Render=render;render=function(){v10Render();if(stage===2&&fail)$('suggestions').insertAdjacentHTML('beforeend','<button class="chip" onclick="nav(1)">返回资源选购</button>');};
+render();
+// v11: independent deployment conversations, local demo persistence.
+const LIMIT11=100, KEY11='huawei-solution-1124-v11-standalone';
+let meta11=[], next11=2, archiveView11=false, search11='', loaded11=false;
+const now11=()=>new Date().toISOString();
+const time11=x=>new Date(x).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+const name11=i=>i===1?'Hermes Agent':'DeepSeek Harness';
+function state11(i){return i===activeConversation?saveSolution():solutionStates[i]}
+function status11(i){let v=state11(i);return v?.running?'部署中':v?.deployed?'已部署':v?.fail?'部署失败':meta11[i]?.uninstalled?'已卸载':'未部署'}
+function persist11(){if(!loaded11)return;solutionStates[activeConversation]=saveSolution();try{localStorage.setItem(KEY11,JSON.stringify({meta:meta11,states:solutionStates,events:scopeEvents,next:next11,prefs,learned,active:activeConversation}));}catch(e){}}
+function touch11(){if(meta11[activeConversation]){meta11[activeConversation].updated=now11();meta11[activeConversation].draft=false;}}
+function latest11(kind){return meta11.map((m,i)=>({m,i})).filter(x=>x.m&&!x.m.deleted&&name11(x.i)===kind).sort((a,b)=>b.m.updated.localeCompare(a.m.updated))[0]?.i}
+function drawSessions11(){let list=$('sessionList');if(!list)return;let rows=meta11.map((m,i)=>({m,i})).filter(({m})=>m&&!m.deleted&&!!m.archived===archiveView11&&m.name.toLowerCase().includes(search11.toLowerCase())).sort((a,b)=>b.m.updated.localeCompare(a.m.updated));list.innerHTML=rows.map(({m,i})=>`<div class="session11 ${i===activeConversation?'selected11':''}"><button class="session-main11" onclick="switchConversation(${i})"><span class="session-name11" title="${esc(m.name)}">${esc(m.name)}</span><span class="session-meta11">${time11(m.updated)} <span class="state11 ${status11(i)==='已部署'?'ok11':status11(i)==='部署失败'?'bad11':''}">${status11(i)}</span></span></button><button class="menu11" title="会话管理" onclick="menu11(${i},this)">···</button></div>`).join('')||'<p class="muted small" style="padding:8px">暂无记录</p>';$('count11').textContent=meta11.filter(m=>m&&!m.deleted&&!m.archived&&!m.draft).length+' / '+LIMIT11+' 条';$('archive11').textContent=archiveView11?'返回历史对话':'已归档';document.querySelector('.shell-title').textContent=meta11[activeConversation]?.name||getName();}
+function blank11(i){let old=activeConversation;activeConversation=i;scopeEvents[i]=[];s={...defaults};stage=0;deployed=false;running=false;progress=0;fail=false;failNext=false;logs=[];allMessages=[];ready=false;instanceState='运行中';faultNextV9='timeout';repairSeq++;tasks[3][0]='安装 '+getName();$('chat').innerHTML='';say('ai',`已加载 <b>${name11(i)} 固定 RFS 编排模板</b>。这是独立的新部署任务，默认配置与已有实例互不影响。可查看方案规划，或进入资源选购。`);}
+switchConversation=function(i){i=Number(i);if(i===activeConversation)return;if(!meta11[i]||meta11[i].deleted){toast('该会话已删除或不存在');return;}if(running){toast('当前模拟任务正在执行，请待任务完成后切换');return;}closeModal();persist11();activeConversation=i;scopeEvents[i]??=[];if(solutionStates[i]){restoreSolution(JSON.parse(JSON.stringify(solutionStates[i])));if(running){running=false;fail=true;logs.push('模拟任务因页面关闭而中断，请重新选购部署');}stage=deployed?3:fail?2:stage;}else blank11(i);tasks[3][0]='安装 '+getName();faultNextV9='timeout';repairSeq++;meta11[i].archived=false;meta11[i].updated=now11();repaintChat();showDialogue(false);switchArtifact(false);render();manualIndex=stage;drawManual();if(fail)autoDiagnoseV7();syncRepairButtons();drawSessions11();persist11();};
+function newDeployment11(){if(running){toast('请等待当前模拟任务结束');return;}if(meta11.filter(m=>m&&!m.deleted&&!m.archived&&!m.draft).length>=LIMIT11){toast('已达会话上限，请归档或删除历史会话；已有实例仍可管理');return;}let existing=meta11.findIndex((m,i)=>m&&!m.deleted&&m.draft&&i!==1);if(existing>=0){switchConversation(existing);return;}persist11();let i=next11++;meta11[i]={name:'DeepSeek Harness · '+String(i).padStart(2,'0'),created:now11(),updated:now11(),draft:true};blank11(i);repaintChat();showDialogue(false);switchArtifact(false);render();manualIndex=0;drawManual();drawSessions11();persist11();}
+function menu11(i,b){popAnchor=b;popPinned=true;let m=meta11[i],st=status11(i);modal('会话管理',`<p><b>${esc(m.name)}</b></p><p class="muted small">创建：${time11(m.created)} · ${st}</p><div class="actiongrid"><button class="action" onclick="rename11(${i})">重命名</button><button class="action" ${st==='部署中'?'disabled':''} onclick="archiveSession11(${i})">${m.archived?'恢复':'归档'}</button><button class="action" onclick="deleteAsk11(${i})">删除对话</button></div>`,'<button class="ghost" onclick="closeModal()">关闭</button>');popPinned=true;}
+function rename11(i){modal('重命名对话',`<input id="rename11" maxlength="60" style="width:100%;padding:8px" value="${esc(meta11[i].name)}">`,'<button class="ghost" onclick="closeModal()">取消</button><button class="primary" onclick="renameSave11('+i+')">保存</button>');popPinned=true;}
+function renameSave11(i){let n=$('rename11').value.trim();if(!n)return;meta11[i].name=n;meta11[i].draft=false;closeModal();drawSessions11();persist11();}
+function archiveSession11(i){if(status11(i)==='部署中')return;let m=meta11[i];m.archived=!m.archived;closeModal();if(m.archived&&i===activeConversation){let other=meta11.findIndex((x,j)=>x&&!x.deleted&&!x.archived&&j!==i);if(other>=0)switchConversation(other);}drawSessions11();persist11();toast(m.archived?'已归档，资源不受影响':'已恢复会话');}
+function deleteAsk11(i){let st=status11(i);if(['已部署','部署中','部署失败'].includes(st)){modal('暂不可删除','<p>当前会话关联运行中、执行中或可能残留的云资源。请先完成卸载或由技术支持确认资源已释放；也可以归档以保留管理入口。</p>','<button class="ghost" onclick="closeModal()">关闭</button>');popPinned=true;return;}modal('删除对话','<p>确定删除此历史对话？该操作不释放任何云资源。</p>','<button class="ghost" onclick="closeModal()">取消</button><button class="primary" onclick="delete11('+i+')">确认删除</button>');popPinned=true;}
+function delete11(i){if(!['未部署','已卸载'].includes(status11(i)))return;meta11[i].deleted=true;closeModal();if(i===activeConversation){let other=meta11.findIndex((m,j)=>m&&!m.deleted&&!m.archived&&j!==i);if(other>=0)switchConversation(other);else newDeployment11();}drawSessions11();persist11();}
+function filter11(v){search11=v;drawSessions11()}
+function toggleArchive11(){archiveView11=!archiveView11;drawSessions11()}
+const oldRender11=render;render=function(){oldRender11();if(!loaded11)return;let id='DEMO-'+String(activeConversation+1).padStart(3,'0');for(const el of [$('body'),$('footer')]){let w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),n;while(n=w.nextNode())n.nodeValue=n.nodeValue.replace(/DEMO-00\d+/g,id).replace(/(?:hermes|harness)-demo\.example/g,(activeConversation===1?'hermes':'harness')+'-'+(activeConversation+1)+'.demo.example');}drawSessions11();persist11();};
+const oldSend11=send;send=function(t){if(!String(t).trim())return;touch11();oldSend11(t);drawSessions11();persist11();};
+const oldChange11=change;change=function(k,v){touch11();oldChange11(k,v);persist11();};
+const oldStart11=startDeploy;startDeploy=function(retry=false){touch11();meta11[activeConversation].uninstalled=false;oldStart11(retry);persist11();};
+const oldUninstall11=uninstall;uninstall=function(){meta11[activeConversation].uninstalled=true;oldUninstall11();persist11();};
+const oldWorkbench11=showWorkbench;showWorkbench=function(){let i=latest11('DeepSeek Harness');if(i!==undefined&&!running&&i!==activeConversation)switchConversation(i);if(deployed)stage=3;else if(fail||running)stage=2;oldWorkbench11();drawSessions11();};
+const oldScope11=scopeDecision;scopeDecision=function(t){let d=oldScope11(t);if(d.kind==='switch'){d.target=latest11(activeConversation===1?'DeepSeek Harness':'Hermes Agent')??(activeConversation===1?0:1);}return d;};
+showPortfolio=function(){modal('我的解决方案',`<table class="table"><tr><th>方案</th><th>状态</th><th>操作</th></tr>${meta11.map((m,i)=>m&&!m.deleted?`<tr><td>${esc(m.name)}</td><td>${status11(i)}</td><td><button class="link" onclick="closeModal();switchConversation(${i})">进入对话</button></td></tr>`:'').join('')}</table><p>独立配置与资源状态，仅共享已确认的偏好。</p>`,'<button class="ghost" onclick="closeModal()">关闭</button>');};
+applyPrefs=function(){if(running||deployed){toast('当前方案已锁定');return;}let src=learned?prefs:null;if(!src){say('ai','暂无已授权保存的偏好。');return;}for(const k of Object.keys(defaults))if(src[k]!==undefined)s[k]=src[k];stage=1;touch11();render();say('ai','已复用经确认的部署偏好，请核对资源配置与费用。');persist11();};
+const oldSay11=say;say=function(w,h){oldSay11(w,h);if(loaded11){if(w==='user')touch11();persist11();}};
+// Initialize demo history, then optionally restore persisted local state.
+meta11=[{name:'DeepSeek Harness · 01',created:now11(),updated:now11(),draft:true},{name:'Hermes Agent · 越用越聪明',created:now11(),updated:now11(),draft:false}];
+solutionStates[0]=saveSolution();let saved11;try{saved11=JSON.parse(localStorage.getItem(KEY11)||'null')}catch(e){}
+if(saved11?.meta&&saved11?.states){meta11=saved11.meta;next11=saved11.next;learned=!!saved11.learned;prefs=saved11.prefs||prefs;saved11.states.forEach((v,i)=>solutionStates[i]=v);(saved11.events||[]).forEach((v,i)=>scopeEvents[i]=v||[]);let i=latest11('DeepSeek Harness');if(i!==undefined&&solutionStates[i]){activeConversation=i;restoreSolution(solutionStates[i]);if(running){running=false;fail=true;logs.push('模拟任务中断，请重新部署');}if(deployed)stage=3;else if(fail)stage=2;}}
+loaded11=true;tasks[3][0]='安装 '+getName();repaintChat();render();drawSessions11();persist11();
+window.addEventListener('pagehide',persist11);</script></body></html>

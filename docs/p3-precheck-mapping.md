@@ -16,7 +16,7 @@
 
 | 检查项 | 主 API | 实测状态 | 判定 |
 |---|---|---|---|
-| ① EPS 列表/详情/配额 | `ListEnterpriseProject` 等（eps 全局端点） | **401（EPS.0003 Unauthorized user）** | 契约核实；AK/SK 签名不被接受，需 Token 通道 → 外部依赖 |
+| ① EPS 列表/详情/配额 | `ListEnterpriseProject` 等（eps 全局端点） | **401（EPS.0003 Unauthorized user）** | 契约核实；AK/SK 需域级 X-Domain-Id 上下文，当前请求未注入 → 待验证 |
 | ① EPS 资源归属 | `ShowResourceBindEnterpriseProject`（POST filter） | 未实测（POST + 同族 401） | 外部依赖；可用 VPC/ECS 列表 `enterprise_project_id` 过滤替代 |
 | ② IAM 项目/区域核验 | `KeystoneListProjects`、`KeystoneListAuthProjects` | **200 ✓** | 可用（AK/SK 可用） |
 | ② IAM 委托/授权记录核验 | `ListAgencies`、`ListProjectPermissionsForAgency`、`ShowDomainRoleAssignments` | 契约核实、未实测 | 需 Security Administrator 权限 Token → 外部依赖 |
@@ -24,7 +24,7 @@
 | ③ VPC+EIP 配额 | `ListQuotas`（GET /v1/{pid}/quotas，vpc 端点） | **200 ✓**（19 类配额全返回） | 可用（首选） |
 | ③ VPC v3 配额 | `ShowQuota`（GET /v3/{pid}/vpc/quotas） | **200 ✓** | 可用（补充；vpc/virsubnet 数值字段为 -1 时回退 v1） |
 | ③ IMS 镜像配额 | `ShowImageQuota`（GET /v1/cloudimages/quota） | **200 ✓**（image 200/14） | 可用 |
-| ④ ECS 规格可售 | `ListFlavors` + `ListFlavorSellPolicies` | **200 ✓ / 200 ✓** | 可用 |
+| ④ ECS 规格可售 | `ListFlavors` + `ListFlavorSellPolicies` | **200 ✓ / 200 ✓（仅 spot）** | 规格存在可用；postPaid/prePaid 可售性待验证 |
 | ④ 镜像可用 | `ListImages`（GET /v2/cloudimages，含 `flavor_id` 过滤） | **200 ✓** | 可用 |
 | ④ EIP 带宽可售 | `ListBandwidthsLimit`（GET /v3/{pid}/eip/eip-bandwidth-limits） | **200 ✓**（bandwidth 1–2000，traffic 1–300） | 可用 |
 | ④ EIP 可用数 | `CountEipAvailableResources`（POST） | 未实测（POST） | 契约核实；只读会话仅验 GET → 待验证 |
@@ -44,7 +44,7 @@ APIExplorer 产品：EPS（17 个 API，全局服务）。cn-north-4 端点：`e
 
 | API 名称 | 方法与路径 | 必填参数 | 区域/项目要求 | 关键返回字段 | 判定规则（通过/失败/未知） |
 |---|---|---|---|---|---|
-| ListEnterpriseProject 查询企业项目列表 | GET `/v1.0/enterprise-projects` | Header `X-Auth-Token`（**domain 作用域**）；可选 query：id/name（模糊）/status（1=启用 2=停用）/limit（≤1000）/offset | 全局端点 eps.myhuaweicloud.com，无需 project_id | `enterprise_projects[]`（id,name,status）、`total_count` | **通过**：所选 EPS id 存在且 status=1；**失败**：不存在或已停用；**未知**：401/5xx/超时/未接通 → 阻断 |
+| ListEnterpriseProject 查询企业项目列表 | GET `/v1.0/enterprise-projects` | Header `X-Auth-Token`（**可选**）；**AK/SK 调用需 `X-Domain-Id` 域级鉴权**；可选 query：id/name（模糊）/status（1=启用 2=停用）/limit（≤1000）/offset | 全局端点 eps.myhuaweicloud.com，无需 project_id | `enterprise_projects[]`（id,name,status）、`total_count` | **通过**：所选 EPS id 存在且 status=1；**失败**：不存在或已停用；**未知**：401/5xx/超时/未接通 → 阻断 |
 | ShowEnterpriseProject 查询企业项目详情 | GET `/v1.0/enterprise-projects/{enterprise_project_id}` | path enterprise_project_id + `X-Auth-Token` | 同上 | 单个 enterprise_project 详情（id,name,status,描述） | 同上 |
 | ShowEnterpriseProjectQuota 查询企业项目配额 | GET `/v1.0/enterprise-projects/quotas` | `X-Auth-Token` | 同上 | `quotas[]`（type,used,quota） | **通过**：所需类型 used+需求 ≤ quota；**失败**：超出；**未知**：401/解析失败 → 阻断 |
 | ShowResourceBindEnterpriseProject 查询企业项目绑定的资源列表 | **POST** `/v1.0/enterprise-projects/{id}/resources/filter`（语义只读） | path id + body：`projects[]`（region 级服务必填）、`resource_types[]`（ecs/vpcs/security-groups/eip/shared_bandwidth/disk/images…），`matches[]` 可按 resource_name 模糊搜 | 同上 | 资源列表（含所属 EPS 归属） | **通过**：目标资源可定位且归属与计划一致；**失败**：归属冲突；**未知**：请求失败 → 阻断。**注意：POST 语义只读，本会话只读模式未实测** |
@@ -53,7 +53,7 @@ APIExplorer 产品：EPS（17 个 API，全局服务）。cn-north-4 端点：`e
 **实测证据（L2）**：
 - `GET https://eps.myhuaweicloud.com/v1.0/enterprise-projects?limit=2&status=1` → **401**，响应 `{"error_code":"EPS.0003","error_msg":"Unauthorized user."}`，request_id `97be4395…`（2026-11-30 20:15:25 CST；首次 20:14:37 request_id `23f1a4fb…` 同样 401）。
 - `GET https://eps.myhuaweicloud.com/v1.0/enterprise-projects/quotas` → **401** 同上（20:15:01）。
-- **结论**：EPS 契约要求 domain 作用域 `X-Auth-Token`；AK/SK（SDK-HMAC-SHA256）签名请求被拒。EPS 预检通道列为本任务**外部依赖**（见 §5）。过渡替代：用各服务列表 API 的 `enterprise_project_id` 过滤参数（ListVpcs/ListSecurityGroups/ListCloudServers/ListImages 契约均已核实该参数，支持 `all_granted_eps`）核对资源归属。
+- **结论**：官方 `ListEnterpriseProject` 文档明确 `X-Auth-Token` 为可选；AK/SK 调用需 `X-Domain-Id` 域级鉴权。当前 `call()` 原生桥仅传 `{method,url}`，未注入 `X-Domain-Id`，因此根因是“请求缺域级上下文/鉴权不完整”，而非“AK/SK 不被接受”。EPS 预检通道列为本任务**外部依赖**（见 §5）。过渡替代：用各服务列表 API 的 `enterprise_project_id` 过滤参数（ListVpcs/ListSecurityGroups/ListCloudServers/ListImages 契约均已核实该参数，支持 `all_granted_eps`）核对资源归属。
 
 ### 1.2 IAM 权限核验
 
@@ -88,7 +88,7 @@ APIExplorer 产品：IAM（240 个 API，全局服务）。端点：`iam.myhuawe
 | 检查 | API 名称 | 方法与路径 | 必填参数 | 区域/项目要求 | 关键返回字段 | 判定规则 | 实测 |
 |---|---|---|---|---|---|---|---|
 | 规格在 AZ 可选 | ListFlavors（查询规格详情和规格扩展信息列表） | GET `/v1/{project_id}/cloudservers/flavors` | path project_id；可选 `availability_zone`/`flavor_id`/limit/marker | ecs 区域端点 | `flavors[]`（id,name,vcpus,memory,os_flavor_access…）；顶层键 flavors、page_info | **通过**：目标 flavor_id 在所选 AZ 返回列表内；**失败**：不在 → 不可售；**未知**：查询失败 → 阻断 | **200 ✓** 20:15:30（az=cn-north-4a，首条 ac7.2xlarge.2/8 vCPU） |
-| 规格销售状态（售罄/正常） | ListFlavorSellPolicies（查询规格销售策略） | GET `/v1/{project_id}/cloudservers/flavor-sell-policies` | path project_id；可选 `flavor_id`/`sell_status`(available\|sellout)/`sell_mode`(postPaid\|prePaid\|spot\|ri)/`availability_zone_id` | ecs 区域端点 | `sell_policies[]`（flavor_id,sell_mode,sell_status,availability_zone_id,…）；顶层键 count、sell_policies | **通过**：目标 AZ+计费模式下 sell_status=available；**失败**：sellout 或无策略；**未知**：失败 → 阻断 | **200 ✓** 20:15:27（sell_status=available，首条 c6.2xlarge.2/spot/available） |
+| 规格销售状态（售罄/正常） | ListFlavorSellPolicies（查询规格销售策略） | GET `/v1/{project_id}/cloudservers/flavor-sell-policies` | path project_id；可选 `flavor_id`/`sell_status`(available\|sellout)/`sell_mode`(postPaid\|prePaid\|spot\|ri)/`availability_zone_id` | ecs 区域端点 | `sell_policies[]`（flavor_id,sell_mode,sell_status,availability_zone_id,…）；顶层键 count、sell_policies | **通过**：目标 AZ+**spot** 计费模式下 sell_status=available（官方文档注明该接口仅适用于竞价计费规格策略，postPaid/prePaid 参数暂不支持，因此 postPaid/prePaid 可售性判为未知）；**失败**：sellout 或无策略；**未知**：失败 → 阻断 | **200 ✓** 20:15:27（sell_status=available，首条 c6.2xlarge.2/spot/available） |
 | AZ 有效性 | ListServerAzInfo（查询可用区列表） | GET `/v1/{project_id}/availability-zones` | path project_id | ecs 区域端点 | `availability_zone_info[]` | AZ 存在性 | 契约核实（L1），未实测（AZ 已由 ListFlavors 过滤参数侧面覆盖） |
 | 镜像存在且可用 | ListImages（查询镜像列表） | GET `/v2/cloudimages` | 无必填 path 参数；query：`id`（精确）、`__imagetype`(gold\|private\|shared\|market)、`__isregistered=true`、`status=active`、`flavor_id`（按规格过滤可用公共镜像）、limit | `ims.cn-north-4.myhuaweicloud.com`，**无项目 ID 段** | `images[]`（id,name,status,__os_type,min_disk,min_ram…） | **通过**：目标 image_id 存在、status=active、__isregistered=true，且 flavor_id 关联查询不为空；**失败**：不存在/非 active；**未知**：失败 → 阻断 | **200 ✓** 20:15:30（gold+isregistered，首条 Huawei Cloud EulerOS 3.0…/active） |
 | EIP 带宽档位可售 | ListBandwidthsLimit（查看租户带宽限制） | GET `/v3/{project_id}/eip/eip-bandwidth-limits` | path project_id；可选 charge_mode 过滤 | **vpc 区域端点** | `eip_bandwidth_limits[]`（charge_mode,max_size,min_size）；顶层键 eip_bandwidth_limits、page_info、request_id | **通过**：所选带宽值 ∈ [min_size,max_size] 且计费模式匹配（bandwidth/traffic）；**失败**：超出档位；**未知**：失败 → 阻断 | **200 ✓** 20:15:25：bandwidth 1–2000 Mbit/s、traffic 1–300 |
@@ -162,7 +162,7 @@ async runPrechecks({ region, projectId, plan })        // plan = {resources:[{ty
 
 **与现有代码的差异修复点（后续开发任务处理，本轮不动代码）**：
 - `ecsQuotas()` 路径 `/v1.1/{pid}/cloudservers/quotas` → 404，改用 `ecsLimits()`（/v1/{pid}/cloudservers/limits）。
-- `epsList()` AK/SK 签名 401、`status=ENABLED` 参数不合约（应传 1/2 或省略）→ 在 Token 通道接通前返回 unknown。
+- `epsList()` 缺域级 `X-Domain-Id` 上下文而 401、`status=ENABLED` 参数不合约（应传 1/2 或省略）→ 在域级上下文接通前返回 unknown（`EPS_DOMAIN_CONTEXT_REQUIRED`）。
 - `bssPriceEstimate()` 不在本任务范围（报价已有独立通道），但预检证据与报价证据需同 config_version 绑定（见 §3）。
 
 ---
@@ -188,7 +188,7 @@ async runPrechecks({ region, projectId, plan })        // plan = {resources:[{ty
 | QUOTA_UNKNOWN | 配额接口非 200/字段缺失/未回填 | **未知即阻断**（红线） | 修复凭据/通道后重检 |
 | SELLABILITY_FAIL | 规格售罄 / 镜像不可用 / 带宽超档 | 不可售，引导换规格/AZ/计费 | 换参后重检 |
 | SELLABILITY_UNKNOWN | 可售性接口失败 | 阻断 | 重检 |
-| EPS_UNKNOWN | EPS 401/无 Token 通道（当前现状） | 阻断（企业项目归属未核验）；过渡期若用户明确选择默认 EPS（id=0）且模板无 EPS 变量，可将该项降级为「默认项目+显式声明」通过，但必须在 evidence 中记录用户声明 | 接通 Token 后消除 |
+| EPS_UNKNOWN | EPS 401/无 Token 通道（当前现状） | 通用旧规则允许显式声明账号默认项目；对 Hermes 1.0.3，HCL 实际声明 `enterprise_project_id` 且默认 null，catalog 未开放该变量，故声明仅记录接受模板默认行为，不证明真实 EPS ID/权限/归属。V1.1 SK-04 要求查询/创建/选择并注入，声明分支与该 P0 要求有差距，须由产品裁决部署准入；Token 未接通时仍不得宣称 EPS 已核验。 | 接通 Host domain Token + 已授权 EPS 项目选择/注入契约后复测；不可将本例错误描述为“模板无变量” |
 | IAM_UNKNOWN / IAM_FAIL | auth/projects 不含目标区域 / 权限接口失败 | 阻断 | 授权后重检 |
 | NAME_CONFLICT / CIDR_CONFLICT | 同名资源或网段重叠（含跨 VPC 同段风险提示） | 失败，改名/改段 | 改参后重检 |
 | CONFLICT_CHECK_UNKNOWN | 列表分页未拉全/请求失败 | 阻断 | 重检 |
@@ -229,7 +229,7 @@ async runPrechecks({ region, projectId, plan })        // plan = {resources:[{ty
 
 | # | 项 | 现状证据 | 需要什么 |
 |---|---|---|---|
-| ED-1 | **EPS 全家族预检**（列表/详情/配额/支持服务/资源归属） | 实测 401 `EPS.0003 Unauthorized user`（20:14:37、20:15:25） | 契约要求 **domain 作用域 X-Auth-Token**。需要 Host 侧提供 Token 获取通道（IAM `KeystoneCreateUserTokenByPassword` 等用户名密码流程），或产品层改为 Agent 经带 Token 的 DevKit 云通道（solution-load 既有能力）核对 EPS。接通前该检查项恒为 EPS_UNKNOWN → 阻断 |
+| ED-1 | **EPS 全家族预检**（列表/详情/配额/支持服务/资源归属） | 实测 401 `EPS.0003 Unauthorized user`（20:14:37、20:15:25） | 官方契约：`X-Auth-Token` 可选，AK/SK 需 `X-Domain-Id` 域级鉴权；当前原生桥未注入 `X-Domain-Id`。需要 Host 侧提供域级上下文或 Token 获取通道（IAM `KeystoneCreateUserTokenByPassword` 等用户名密码流程），或产品层改为 Agent 经带 Token 的 DevKit 云通道（solution-load 既有能力）核对 EPS。接通前该检查项恒为 EPS_UNKNOWN → 阻断 |
 | ED-2 | **EPS 资源归属精确查询**（ShowResourceBindEnterpriseProject，POST） | 契约核实；本会话只读模式仅验 GET + 同族 401 | 除 ED-1 外还需确认只读权限模式对「语义只读的 POST」的放行策略；过渡用 VPC/ECS/IMS 列表 `enterprise_project_id` 过滤替代 |
 | ED-3 | **IAM 委托/授权记录核验**（ListAgencies、ListProjectPermissionsForAgency、CheckXxxPermissionForAgency、ShowDomainRoleAssignments） | 契约核实；需 Security Administrator 级 Token + domain_id，本会话无此通道 | 高权限管理 Token 或改由运维侧预配并出具授权证明；接通前以「目标服务只读 API 实测 200」作事实降级判定 |
 | ED-4 | **EIP 可用数 CountEipAvailableResources**（POST /v3/{pid}/eip/resources/available） | 契约核实；未实测 | 写侧通道验证（语义只读 POST）；过渡用 publicIp 配额（已实测）近似 |

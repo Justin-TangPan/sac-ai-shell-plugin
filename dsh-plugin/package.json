@@ -1,6 +1,6 @@
 {
   "name": "@local/ai-deploy-workbench",
-  "version": "0.7.0",
+  "version": "0.9.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -29,6 +29,7 @@
     "skills.js",
     "design-tokens.js",
     "my-solutions.js",
+    "published-plan-model.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",

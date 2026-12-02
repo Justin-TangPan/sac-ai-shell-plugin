@@ -41,3 +41,7 @@ Terraform SHA-256：`992d1f056f7991e54452119c369f13e96dbe8b5239c44a10aa22a57988f
 ## 发布门禁
 
 上述 blocker 全部修复并由资产负责人审查、新建不可变版本后，再跑真实 provider init、设计校验、Terraform plan 和逐资源报价。只有工作台能展示 plan、总费用、未计价项、EPS、访问输出、权限/配额检查，且用户明确批准这一次具体变更后，才进入真实 apply。实例持久化、跨会话恢复、运维及卸载需在真实实例上单独验收。
+
+## 2026-12-02 对 HERMES-02 的版本纠正
+
+上文 HERMES-02 对应较早资产基线，不能用于描述当前 active Hermes `1.0.3`。当前受管 HCL（SHA-256 `44291cba49c47ccba2233316fcf30d59aea613e9145b43c964858dc3a0e8fc11`）已声明 `enterprise_project_id`，默认 `null`，且 VPC、安全组、EIP、ECS 引用该值。当前缺口是 active catalog 参数白名单和 Host 工作台未开放此变量选择/注入，而不是 Terraform 模板缺少变量。EPS Token 查询仍为外部阻塞，项目选择、权限验证与注入不能宣称完成。

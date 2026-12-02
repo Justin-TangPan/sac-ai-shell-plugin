@@ -70,26 +70,31 @@ const mkApi = (routes) => createCloudApi({
   region: 'cn-north-4', projectId: 'pid-1'
 });
 
-test('P3 预检：全绿（EPS 经用户声明降级为 pass+声明记录）', async () => {
+test('P3 预检：EPS 声明降级 pass，但 Flexus X 可售性因 postPaid 通道不支持保持 unknown', async () => {
   const api = mkApi(greenRoutes());
   const r = await api.runPrechecks({ region: 'cn-north-4', projectId: 'pid-1', plan: PLAN, epsAcknowledged: true });
-  assert.equal(r.allKnown, true);
-  assert.equal(r.allPass, true);
+  assert.equal(r.allKnown, false, 'flavor_sellable 恒 unknown，未知即阻断');
+  assert.equal(r.allPass, false);
   assert.equal(r.items.length, 12, '12 个预检项');
   const byItem = Object.fromEntries(r.items.map((x) => [x.item, x]));
   assert.equal(byItem.iam_auth_scope.status, 'pass');
   assert.equal(byItem.ecs_quota.status, 'pass');
   assert.equal(byItem.vpc_quota.status, 'pass');
-  assert.equal(byItem.flavor_sellable.status, 'pass');
+  assert.equal(byItem.flavor_sellable.status, 'unknown');
   assert.equal(byItem.image_usable.status, 'pass');
   assert.equal(byItem.eip_bandwidth_limit.status, 'pass');
   assert.equal(byItem.name_conflict.status, 'pass');
   assert.equal(byItem.cidr_conflict.status, 'pass');
   assert.equal(byItem.eps_scope.status, 'pass');
   assert.match(byItem.eps_scope.api, /declared/, 'EPS 降级须记录声明');
+  assert.match(byItem.eps_scope.summary.declaration, /未指定 enterprise_project_id/);
+  assert.match(byItem.eps_scope.summary.declaration, /不证明实际 EPS ID、权限或资源归属/);
   assert.equal(byItem.ecs_quota.summary.need.instances, 1, '第五参数中的补充摘要必须写入证据');
   assert.equal(byItem.vpc_quota.summary.vpc.need, 1);
-  assert.equal(byItem.flavor_sellable.summary.policies, 1);
+  assert.equal(byItem.flavor_sellable.summary.available, null);
+  assert.equal(byItem.flavor_sellable.summary.sellModeUnsupported, true);
+  assert.equal(byItem.flavor_sellable.summary.flexusX, true);
+  assert.equal(byItem.flavor_sellable.summary.policies, undefined);
   assert.equal(byItem.image_usable.summary.id, 'img-1');
   assert.equal(byItem.eip_bandwidth_limit.summary.size, 300);
   assert.equal(byItem.name_conflict.summary.vpcs, 0);
@@ -104,7 +109,7 @@ test('P3 预检：EPS 未确认 → unknown，allKnown=false（未知即阻断�
   assert.equal(r.allKnown, false);
   const eps = r.items.find((x) => x.item === 'eps_scope');
   assert.equal(eps.status, 'unknown');
-  assert.match(eps.reason, /EPS_TOKEN_REQUIRED/);
+  assert.match(eps.reason, /EPS_DOMAIN_CONTEXT_REQUIRED/);
 });
 
 test('P3 预检：区域项目直查 401 时使用 auth/projects 精确匹配回退，不因单接口失败中断整份预检', async () => {
@@ -149,7 +154,7 @@ test('P3 预检：配额不足 → fail（如 instances 200/200）', async () =>
   const eq = r.items.find((x) => x.item === 'ecs_quota');
   assert.equal(eq.status, 'fail');
   assert.equal(r.allPass, false);
-  assert.equal(r.allKnown, true, '失败≠未知');
+  assert.equal(r.allKnown, false, 'quota fail 之外 flavor_sellable 恒 unknown');
 });
 
 test('P3 预检：ECS RAM 配额字段缺失 → unknown，不得按 pass 放行', async () => {
@@ -173,19 +178,18 @@ test('P3 预检：规格详情没有 vCPU/内存时 ECS 配额按 unknown 阻断
   delete plan.ecs.ramGBPer;
   const r = await api.runPrechecks({ region: 'cn-north-4', projectId: 'pid-1', plan, epsAcknowledged: true });
   assert.equal(r.items.find((x) => x.item === 'ecs_quota').status, 'unknown');
-  assert.equal(r.items.find((x) => x.item === 'flavor_sellable').status, 'pass');
+  assert.equal(r.items.find((x) => x.item === 'flavor_sellable').status, 'unknown');
   assert.equal(r.allPass, false);
 });
 
-test('P3 预检：ECS 销售策略为空不能推断规格不可售，按 unknown 阻断', async () => {
-  const routes = greenRoutes().map(([pattern, response]) => pattern === 'flavor-sell-policies'
-    ? [pattern, { body: JSON.stringify({ count: 0, sell_policies: [] }) }]
-    : [pattern, response]);
-  const r = await mkApi(routes).runPrechecks({ region: 'cn-north-4', projectId: 'pid-1', plan: PLAN, epsAcknowledged: true });
+test('P3 预检：Flexus X 规格可售性不走 ECS flavor-sell-policies，按 unknown 阻断', async () => {
+  const r = await mkApi(greenRoutes()).runPrechecks({ region: 'cn-north-4', projectId: 'pid-1', plan: PLAN, epsAcknowledged: true });
   const flavor = r.items.find((x) => x.item === 'flavor_sellable');
   assert.equal(flavor.status, 'unknown');
   assert.equal(flavor.summary.exists, true);
-  assert.equal(flavor.summary.policies, 0);
+  assert.equal(flavor.summary.available, null);
+  assert.equal(flavor.summary.sellModeUnsupported, true);
+  assert.equal(flavor.summary.flexusX, true);
   assert.match(flavor.reason, /Flexus X/);
   assert.match(flavor.reason, /不走 ECS flavor-sell-policies/);
   assert.equal(r.allKnown, false);
@@ -316,6 +320,21 @@ test('host-evidence：投影 prechecks（unknownItems → 警告「未知即禁�
   assert.equal(ev.available, true);
   assert.equal(ev.prechecks.allKnown, false);
   assert.deepEqual(ev.prechecks.unknownItems, ['eps_scope']);
+  assert.equal(ev.prechecks.epsVerified, false);
+  assert.equal(ev.prechecks.epsDeclarationOnly, false);
   assert.ok(ev.warnings.some((w) => w.includes('未知预检') && w.includes('eps_scope')));
+  fs.writeFileSync(path.join(ws, 'prechecks.json'), JSON.stringify({
+    session_id: 'c-1', solution_id: 'sol-1', release_version: '1.0.0', config_version: 1, plan_digest: digest,
+    checked_at: '2026-11-30T12:01:00.000Z', all_known: true, all_pass: true,
+    items: [{ item: 'eps_scope', status: 'pass', api: '(declared) 默认企业项目' }, { item: 'vpc_quota', status: 'pass', api: 'GET quota' }]
+  }));
+  const declaration = await readHostDeploymentEvidence({
+    deploymentsRoot: root,
+    session: { id: 'c-1', configVersion: 1 },
+    release: { id: 'sol-1', version: '1.0.0', checksum: digest }
+  });
+  assert.equal(declaration.prechecks.epsDeclarationOnly, true);
+  assert.equal(declaration.prechecks.epsVerified, false);
+  assert.ok(declaration.warnings.some((w) => w.includes('未核验项目 ID')));
   fs.rmSync(root, { recursive: true, force: true });
 });

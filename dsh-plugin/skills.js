@@ -114,7 +114,7 @@ ${RED_LINE}`
 - 模板缺失、无权或校验失败：明确"不可部署"，保留错误码，不做任何资源操作。
 - required 变量无默认值：登记待收集项，不擅自填值。
 - 解析结果与资产声明不一致：如实上报差异；固定拓扑不因解析被改写。
-- 模板不含企业项目变量：提示"该模板不支持企业项目注入"，按 enterprise-project 的例外清单流程处理。
+- 先区分模板 HCL 与发布 Schema：Schema 未列出变量不等于 Terraform 模板没有变量。若 HCL 声明 enterprise_project_id 但 release Schema 未开放，明确提示“模板有变量，但当前工作台未开放企业项目选择/注入”，并按 HCL 默认值说明实际行为。
 
 ## 红线
 
@@ -189,7 +189,7 @@ ${RED_LINE}`
 2. 参数调整：客户在白名单内选值 → \`solution_workbench action=config\`（key/value）；白名单外的值被引擎拒绝且原配置不变，如实转述拒绝原因，不绕过不重试。
 3. 规格核对：涉及云服务器规格/镜像时调用 \`aishell__lookup_specs\`（region + availability_zone）核对区域在售规格与镜像最低要求，防止选到该区域不出售的规格。
 4. 询价：\`solution_workbench action=quote\`；真实环境经 \`aishell__openapi_request\` 走 BSS 询价接口（POST /v2.0/orders/price）或引擎 BSS 适配器；模拟环境报价必须标注"引擎估算"。
-5. 配额/可售/归属预检（红线：未知即阻断，禁止估算或缓存顶替）：固定方案用 \`solution_workbench action=precheck\`（plan 传资源清单：ecs{count,flavorId,coresPer,ramGBPer,imageName,name,sellMode}、vpc/subnet/securityGroup{count,name,cidr,ruleCount}、eip{count,bandwidthSize,chargeMode}；模板无 EPS 变量且客户显式确认用默认企业项目时传 epsAcknowledged=true）。预检结果三态落 prechecks.json；随后 \`solution_workbench action=validate\` 刷新校验，PRECHECKS_REQUIRED/STALE/UNKNOWN/FAIL 均阻断部署。预检通道不可用的项如实标 unknown，不猜、不冒充。
+5. 配额/可售/归属预检（红线：未知即阻断，禁止估算或缓存顶替）：固定方案用 \`solution_workbench action=precheck\`（plan 传资源清单：ecs{count,flavorId,coresPer,ramGBPer,imageName,name,sellMode}、vpc/subnet/securityGroup{count,name,cidr,ruleCount}、eip{count,bandwidthSize,chargeMode}）。只有 HCL 未指定 EPS ID、当前发布参数通道未开放 EPS 配置，且客户明确接受 Terraform 实际默认值时才传 epsAcknowledged=true；声明不等于实际 EPS ID/权限核验。预检结果三态落 prechecks.json；随后 \`solution_workbench action=validate\` 刷新校验，PRECHECKS_REQUIRED/STALE/UNKNOWN/FAIL 均阻断部署。预检通道不可用的项如实标 unknown，不猜、不冒充。
 6. 余额与既有资源：\`aishell__list_existing_resources\` 取余额/代金券与既有资源清单（summary 先行再按服务钻取），评估复用与避让。
 7. IaC 通道报价：走 Terraform 部署时先 \`aishell__terraform_plan\` 保存计划，再 \`aishell__price_resources\` 按计划逐资源报价；无法定价的资源如实列为 UNPRICED 并说明原因。
 8. 结果同步：逐项费用明细+合计、计费周期与用量项、配额结论同步客户，\`solution_panel action=update\` 刷新面板。
@@ -232,11 +232,11 @@ ${RED_LINE}`
 ${RED_LINE}`
   },
   'enterprise-project': {
-    description: '企业项目与资源归属（SK-04）：查询/创建 EPS、校验配额与权限、向模板注入企业项目 ID，核对资源支持度、标签及归属。',
+    description: '企业项目与资源归属（SK-04）：查询/创建 EPS、校验配额与权限；按已发布 Schema/Host 参数通道决定能否注入项目 ID，并核对资源支持度、标签及归属。',
     whenToUse: '部署前确定资源归属（新建或复用企业项目）、询问企业项目/资源归属，或需核对资源是否归本实例所有时。',
     content: `# enterprise-project：企业项目与资源归属（SK-04）
 
-职责：为部署确定企业项目归属——查询/创建 EPS、校验配额与权限、把企业项目 ID 注入模板变量，并核对各资源的企业项目支持度、标签与归属关系。
+职责：为部署确定企业项目归属——查询/创建 EPS、校验配额与权限；核对 HCL 变量、发布 Schema 和 Host 参数文件后，才判断能否把项目 ID 注入模板，并核对各资源的企业项目支持度、标签与归属关系。
 
 ## 处理流程
 
@@ -244,7 +244,7 @@ ${RED_LINE}`
 2. 归属决策：默认为本方案新建专用企业项目；客户明确选择已有项目时，区分共享资源并显式标记为引用（referenced）而非本实例所有。
 3. 创建授权：新建 EPS 是真实写操作——先向客户展示名称/用途/影响，取得明确同意后再经 \`aishell__openapi_request\`（POST 企业项目创建接口）执行；失败不静默落到 default 项目。
 4. 配额与权限校验：用 \`aishell__openapi_request\` 只读查询企业项目配额与账号在该项目下的权限；不足或缺失如实上报。
-5. 注入模板：模板含 enterprise_project_id 变量时，经 \`solution_workbench action=config\`（key=enterprise_project_id，value=选定项目 ID）注入。
+5. 注入前核对发布契约：只有 \`enterprise_project_id\` 同时存在于已发布参数 Schema/config 和 Host 变量文件，才可说工作台能够注入所选项目 ID。若 HCL 声明该变量但 catalog 未开放，明确说明“模板有变量，但当前工作台未开放企业项目选择/注入”；读取 HCL 的真实默认值（例如 \`null\`）并说明账号默认项目行为，不得说模板没有变量，也不得声称可用 \`action=config\` 绕过白名单。
 6. 支持度核对：逐资源核对是否支持企业项目字段（\`aishell__apiexplorer\` 查资源契约）；不支持的资源通过资源栈记录、资源 ID 与标签补充关联，列入例外清单。
 7. 标签与归属：核对资源标签规则与归属（owned / referenced）；外部创建或迁入资源分开显示，不混入本实例清单。
 8. 结果记录与同步：把 EPS ID、归属关系、例外资源清单同步客户并 \`solution_panel action=update\` 刷新面板，供部署与卸载阶段引用。
@@ -273,7 +273,8 @@ ${RED_LINE}`
 ## 异常分支
 
 - 创建失败：保留原状并上报错误；不静默使用 default 项目。
-- 模板无企业项目变量：明确提示"该模板不支持企业项目注入"，走例外清单流程。
+- 模板无企业项目变量：以 HCL 事实说明不支持模板变量注入。
+- 模板有变量但发布 Schema 未开放：明确说明工作台当前无法选择/注入企业项目；EPS Token 不可用时，客户确认默认项目只形成“未核验范围”的声明记录，不能描述为已验证 EPS ID、权限或实际资源归属。
 - 权限不足：列出缺失权限，引导客户在控制台授权或提工单。
 - 同项目多实例：分别列出，不合并归属。
 
