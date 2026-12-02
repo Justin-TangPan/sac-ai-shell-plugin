@@ -15,6 +15,7 @@
 
 - [ ] `npm run build` 通过。
 - [ ] `npm test` 全量通过。
+- [ ] `npm run contract:check` 通过，正向证据样例仍满足真实交付契约形状。
 - [ ] `terraform fmt -check` 通过。
 - [ ] `terraform validate -json` 通过，0 errors、0 warnings。
 - [ ] `verify-host-contract.mjs` 的样例证据校验通过。
