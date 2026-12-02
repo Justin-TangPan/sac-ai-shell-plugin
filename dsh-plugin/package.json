@@ -70,6 +70,7 @@
     "admin": "node admin.js",
     "web": "node start-web.js",
     "build": "node build-client.js",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "contract:check": "node verify-host-contract.mjs host-contract-evidence-positive.json"
   }
 }
