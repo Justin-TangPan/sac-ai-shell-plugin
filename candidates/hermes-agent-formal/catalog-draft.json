@@ -1,6 +1,6 @@
 {
   "id": "hermes-agent",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "name": "Hermes Agent 单机部署",
   "app": "Hermes Agent",
   "description": "华为云北京四单机部署：VPC、子网、安全组、EIP 和 ECS；使用固定 Terraform 版本，通过 AI Shell 原生工具执行真实计划、报价、部署及资源运维。已注册为固定交付方案，部署后需在应用侧完成模型配置；尚无真实商业验收证据。",
