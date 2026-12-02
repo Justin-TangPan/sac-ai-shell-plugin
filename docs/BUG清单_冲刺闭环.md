@@ -318,3 +318,10 @@
 - 用户最新明确要求：Hermes 登录方式从 SSH 密钥对改为密码。
 - 处理边界：当前已发布 `hermes-agent@1.0.3` 的不可变 Catalog/Terraform **不得直接修改**；先改候选资产与工作台参数链路，准备好新版本发布候选。正式发布仍需在候选验收通过后，由产品负责人明确授权。
 - 目标形态：候选 Terraform 使用敏感密码变量，ECS 映射 `admin_pass`；工作台以 `secret` 参数类型接收密码，不输出到 outputs、Prompt、日志或测试快照。密码为空、控制字符、长度越界时必须阻断。
+
+## 2026-12-02 PM-2026-12-02-005 产品验收通过
+
+- 任务：真实交付证据的本地形状校验器。
+- 新增文件：`dsh-plugin/verify-host-contract.mjs`、`dsh-plugin/test/host-contract.test.mjs`。
+- 验收证据：PM 独立复跑 `node --check verify-host-contract.mjs`、`npm run build`、`npm test` 均通过，最终 **153/153**；CLI 合法样例 `ok:true`，非法 `hostConsent.result=expired` 样例 `ok:false` 且退出码 1。
+- 状态：验收通过。本工具只验证据形状，不模拟成功；真实云侧证据仍需 Host / 账户联调提供。
