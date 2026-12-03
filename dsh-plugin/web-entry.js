@@ -13,7 +13,8 @@ export function createDeployHandler(connection) {
     const { searchParams } = new URL(request.url, 'http://localhost');
     const ids = searchParams.getAll('solution_id');
     const versions = searchParams.getAll('version');
-    if (ids.length !== 1 || !solutionIdPattern.test(ids[0]) || versions.length > 1 ||
+    const regions = searchParams.getAll('region');
+    if (ids.length !== 1 || !solutionIdPattern.test(ids[0]) || versions.length > 1 || regions.length > 1 ||
         (versions.length === 1 && (versions[0].length > 48 || !versionPattern.test(versions[0])))) {
       response.writeHead(400, { ...privateHeaders, 'content-type': 'text/plain; charset=utf-8' });
       response.end('方案入口无效，请使用运营发布的方案链接。');
@@ -22,6 +23,7 @@ export function createDeployHandler(connection) {
 
     const target = new URLSearchParams({ solution_id: ids[0] });
     if (versions.length === 1) target.set('version', versions[0]);
+    if (regions.length === 1) target.set('region', regions[0]);
     const location = './?' + target;
 
     // The host exchanges its launch token only at the root. Keep the two

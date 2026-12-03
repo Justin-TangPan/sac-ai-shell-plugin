@@ -424,7 +424,7 @@ export function apply(ctx, config = {}) {
   const solutionList = () => Object.values(solutions).map((s) => ({ id: s.id, name: s.name, templateId: s.templateId }));
 
   const fail = (code, message) => ({ ok: false, error: { code, message } });
-  const loadEntryRelease = async (solutionId, version) => {
+  const loadEntryRelease = async (solutionId, version, region) => {
     if (!solutionId) return fail('BAD_SOLUTION', '缺少 Solution ID。');
     try {
       if (config.draftPreview) {
@@ -436,21 +436,21 @@ export function apply(ctx, config = {}) {
         const { asset, ...parsed } = await catalog.validate(snapshot.draft);
         return { ok: true, release: { ...asset, ...parsed, previewOnly: true, draftPreview: true } };
       }
-      const release = await catalog.resolve(solutionId, version);
+      const release = await catalog.resolve(solutionId, version, region);
       if (!release) return fail('BAD_SOLUTION_VERSION', '方案不存在、版本无效或已下线。');
       return { ok: true, release };
     } catch {
       return fail('ASSET_UNAVAILABLE', '无法读取或校验已发布的 Terraform，请重试或联系运营人员。');
     }
   };
-  const resolveEntry = async (solutionId, requestedVersion) => {
+  const resolveEntry = async (solutionId, requestedVersion, region) => {
     const result = await loadEntryRelease(solutionId, requestedVersion);
     if (!result.ok) return result;
     const { id, version, previewOnly } = result.release;
     fs.mkdirSync(cfg.entryWorkspacePath, { recursive: true });
-    return { ok: true, payload: { solutionId: id, version, previewOnly: previewOnly === true, workspacePath: cfg.entryWorkspacePath } };
+    return { ok: true, payload: { solutionId: id, version, region: result.release.region || null, previewOnly: previewOnly === true, workspacePath: cfg.entryWorkspacePath } };
   };
-  const enter = async ({ solutionId, version, dshSessionId, demo = false, resume = false }) => {
+  const enter = async ({ solutionId, version, region, dshSessionId, demo = false, resume = false }) => {
     if (!solutionId) return fail('BAD_SOLUTION', '缺少 Solution ID。');
     if (resume) {
       const existing = engine.boundSession(dshSessionId);
@@ -461,7 +461,7 @@ export function apply(ctx, config = {}) {
       return engine.overview({ sessionId: existing.id });
     }
     if (demo) return engine.entry({ solutionId, version, dshSessionId });
-    const result = await loadEntryRelease(solutionId, version);
+    const result = await loadEntryRelease(solutionId, version, region);
     if (!result.ok) return result;
     if (!dshSessionId) return fail('DSH_SESSION_REQUIRED', '请从 AI Shell 打开入口并绑定专属对话。');
     return engine.openRelease(result.release, dshSessionId);
@@ -488,6 +488,7 @@ export function apply(ctx, config = {}) {
       sessionId: { type: 'string', description: '可省略，省略时使用当前 DSH 对话所绑定的业务会话' },
       solutionId: { type: 'string', description: 'entry：运营后台已发布的方案标识' },
       version: { type: 'string', description: 'entry：已发布的方案版本' },
+      region: { type: 'string', description: 'entry：区域资产 ID，例如 cn-north-4。多区域方案必选；单区域方案可省略。' },
       key: { type: 'string', description: 'config：参数名（以 overview 返回的 Schema 为准）' },
       value: { type: 'string', description: 'config：参数值（必须在模板 Schema 允许范围内）' },
       stage: { type: 'string', description: 'set_stage：plan|select|deliver|use|ops' },
@@ -501,7 +502,7 @@ export function apply(ctx, config = {}) {
     output: OUT,
     async execute(args, execution) {
       if (args.action === 'entry') {
-        return wrap(await enter({ solutionId: args.solutionId, version: args.version, dshSessionId: execution?.agent?.id }));
+        return wrap(await enter({ solutionId: args.solutionId, version: args.version, region: args.region, dshSessionId: execution?.agent?.id }));
       }
       if (args.action === 'workspace') {
         const session = engine.deploymentSession(engine.boundSession(execution?.agent?.id));
@@ -781,11 +782,12 @@ export function apply(ctx, config = {}) {
             r = q('dsh') && !scoped ? fail('WORKBENCH_UNBOUND', '当前对话未绑定固定方案。') : engine.overview({ sessionId: scoped?.id || q('sid') });
             break;
           }
-          case 'resolveentry': r = await resolveEntry(q('solution_id'), q('version')); break;
+          case 'resolveentry': r = await resolveEntry(q('solution_id'), q('version'), q('region')); break;
           case 'entry':
             r = await enter({
               solutionId: q('solution_id'),
               version: q('version'),
+              region: q('region'),
               dshSessionId: q('dsh'),
               demo: q('demo') === 'true' && cfg.mode === 'mock',
               resume: params.resume === true

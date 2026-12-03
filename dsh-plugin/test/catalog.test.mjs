@@ -134,6 +134,34 @@ variable "charging_mode" {
   assert.equal(parsed.schema.charging_mode.default, 'postPaid');
 });
 
+test('region artifacts select the correct regional template', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'sac-catalog-region-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const north = Buffer.from(template.toString() + '\n# cn-north-4');
+  const east = Buffer.from(template.toString() + '\n# cn-east-4');
+  const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const catalog = createCatalog({ dir, fetcher: async (url) => new RegExp('north').test(url) ? new Response(north) : new Response(east) });
+  const regionDraft = {
+    ...draft,
+    templateUrl: 'https://unit-test.obs.cn-north-4.myhuaweicloud.com/base.tf',
+    checksum: hashOf(north),
+    regions: [
+      { region: 'cn-north-4', templateUrl: 'https://unit-test.obs.cn-north-4.myhuaweicloud.com/north.tf', checksum: hashOf(north) },
+      { region: 'cn-east-4', templateUrl: 'https://unit-test.obs.cn-east-4.myhuaweicloud.com/east.tf', checksum: hashOf(east) }
+    ]
+  };
+  const saved = await catalog.save(regionDraft);
+  await catalog.submitReview(regionDraft.id, 'publisher');
+  await catalog.review(regionDraft.id, 'approve', 'publisher');
+  await catalog.recordTest(regionDraft.id, { revision: saved.revision, attestation: testAttestation(saved.revision, regionDraft.checksum) }, 'publisher');
+  await catalog.publish(regionDraft.id, 'publisher');
+  const northRelease = await catalog.resolve(regionDraft.id, null, 'cn-north-4');
+  const eastRelease = await catalog.resolve(regionDraft.id, null, 'cn-east-4');
+  assert.equal(northRelease.templateUrl, regionDraft.regions[0].templateUrl);
+  assert.equal(eastRelease.templateUrl, regionDraft.regions[1].templateUrl);
+  assert.equal(await catalog.resolve(regionDraft.id, null, 'cn-south-1'), null);
+});
+
 test('sensitive password parameter becomes a secret schema without echoing its value', () => {
   const bytes = Buffer.from(template.toString() + `
 variable "admin_password" {

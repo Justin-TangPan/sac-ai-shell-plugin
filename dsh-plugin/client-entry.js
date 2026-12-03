@@ -19,6 +19,7 @@ window.__ModuleLoader__.load({
     ];
     /* INLINE_CONSOLE */
     /* INLINE_PUBLISHED_PLAN_MODEL */
+    /* INLINE_PERMISSION_MODE */
     // ===== 内联 design-tokens.js（ModuleLoader 不支持本地 require） =====
 /**
  * design-tokens.js — AI 商用部署工作台（新原型）设计令牌 + 样式表导出
@@ -1060,6 +1061,7 @@ function buildCSS() {
         current ? () => snapshotOf(current) : emptyState
       )?.key;
       const schemaRef = React.useRef(null);
+      const [permissionMode, setPermissionMode] = React.useState(null);
 
       const refresh = React.useCallback(async () => {
         try {
@@ -1101,6 +1103,16 @@ function buildCSS() {
         const timer = setInterval(refresh, 5000);
         return () => clearInterval(timer);
       }, [view?.solution?.published, refresh]);
+
+      React.useEffect(() => {
+        let cancelled = false;
+        const load = async () => {
+          const mode = await readPermissionMode(activeChat).catch(() => null);
+          if (!cancelled) setPermissionMode(mode);
+        };
+        load();
+        return () => { cancelled = true; };
+      }, [activeChat]);
 
       const act = React.useCallback(async (kind, params = {}) => {
         setBusy(true);
@@ -1223,6 +1235,7 @@ function buildCSS() {
         h('div', { className: 'aiwb2-head' },
           h('span', { className: 'aiwb2-title' }, '解决方案实践'),
           v.solution.draftPreview ? h('span', { className: 'aiwb2-badge mock' }, '未发布草稿 · 隔离预览') : v.solution.previewOnly ? h('span', { className: 'aiwb2-badge mock' }, '仅规划预览') : v.solution.published ? h('span', { className: 'aiwb2-badge' }, '已发布固定方案') : v.mode === 'mock' ? h('span', { className: 'aiwb2-badge mock' }, '模拟环境') : null,
+          h('span', { className: 'aiwb2-badge mock', title: '由 AI Shell 官方权限路由按当前会话读取' }, permissionText(permissionMode)),
           h('span', { className: 'aiwb2-st' }, `${v.conversation.name} · ${v.conversation.status}`),
           h('button', { title: '展开 / 恢复面板', 'aria-label': '展开或恢复面板', onClick: toggleMax,
             style: { background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: '2px 4px', flex: 'none' } },
@@ -1428,7 +1441,7 @@ function buildCSS() {
       const api = makeApi();
       let pending = false;
       return {
-        async enter(solutionId, version, { web = false } = {}) {
+        async enter(solutionId, version, region, { web = false } = {}) {
           if (pending) return;
           pending = true;
           try {
@@ -1442,7 +1455,7 @@ function buildCSS() {
             let releaseVersion = record?.version;
             let workspacePath;
             if (!resume) {
-              const release = await api.call('resolveentry', { solution_id: solutionId, version: releaseVersion ?? version });
+              const release = await api.call('resolveentry', { solution_id: solutionId, version: releaseVersion ?? version, region });
               if (!release?.ok) throw new Error(release?.error?.message || '无法验证已发布方案。');
               if (release.solutionId !== solutionId || typeof release.version !== 'string' || !release.version) {
                 throw new Error('方案版本校验结果无效。');
@@ -1453,7 +1466,7 @@ function buildCSS() {
             const id = record?.dshSessionId ?? await createDshSession(ctx, workspacePath);
             const binding = { solutionId, requestedVersion: version, version: releaseVersion, dshSessionId: id };
             if (!resume) remember({ ...binding, bound: false });
-            const result = await api.call('entry', { solution_id: solutionId, dsh: id, version: releaseVersion, ...(resume ? { resume } : {}) });
+            const result = await api.call('entry', { solution_id: solutionId, dsh: id, version: releaseVersion, region, ...(resume ? { resume } : {}) });
             if (!result?.ok) throw new Error(result?.error?.message || '加载方案失败。');
             remember({ ...binding, bound: true });
             await openDshSession(ctx, id, openPanel);
@@ -1579,7 +1592,7 @@ function buildCSS() {
         try {
           const u = new URL(window.location.href);
           if (u.searchParams.has('solution_id')) {
-            void entry.enter(u.searchParams.get('solution_id'), u.searchParams.get('version'), { web: true });
+            void entry.enter(u.searchParams.get('solution_id'), u.searchParams.get('version'), u.searchParams.get('region') || undefined, { web: true });
           }
         } catch { /* ignore */ }
 
@@ -1588,7 +1601,7 @@ function buildCSS() {
           ctx.effect(() => scope.aishellDeepLinks.claim('workbench', (url) => {
             try {
               const u = new URL(url.href);
-              void entry.enter(u.searchParams.get('solution_id'), u.searchParams.get('version'));
+              void entry.enter(u.searchParams.get('solution_id'), u.searchParams.get('version'), u.searchParams.get('region') || undefined);
             } catch { /* ignore */ }
           }), 'ai-deploy-workbench: deeplink');
         });

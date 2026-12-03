@@ -27,13 +27,25 @@ function parseWorkbenchWebOrigin(value) {
 
 function withEntryLinks(row) {
   if (!row.activeVersion) return { ...row, entryLinks: null };
-  const query = new URLSearchParams({ solution_id: row.id, version: row.activeVersion });
+  const regions = row.draft?.regions || [];
+  const query = new URLSearchParams({ solution_id: row.id, version: row.activeVersion, ...(regions.length === 1 ? { region: regions[0].region } : {}) });
+  const regionLinks = regions.length
+    ? regions.map((region) => {
+      const regionQuery = new URLSearchParams({ solution_id: row.id, version: row.activeVersion, region: region.region });
+      return {
+        region: region.region,
+        web: (workbenchWebOrigin || '') + '/deploy?' + regionQuery,
+        desktop: 'aishell://workbench?' + regionQuery
+      };
+    })
+    : null;
   return {
     ...row,
     entryLinks: {
       web: (workbenchWebOrigin || '') + '/deploy?' + query,
       desktop: 'aishell://workbench?' + query,
-      canPreviewWeb: workbenchWebOrigin !== null
+      canPreviewWeb: workbenchWebOrigin !== null,
+      regionLinks
     }
   };
 }

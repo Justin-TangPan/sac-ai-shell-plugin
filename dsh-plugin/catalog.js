@@ -10,6 +10,7 @@ import { fieldLabel, fieldHelp } from './parameter-schema.js';
 const maxBytes = 8 * 1024 * 1024;
 const solutionId = /^[a-z0-9][a-z0-9-]{1,63}$/;
 const versionId = /^\d+\.\d+\.\d+$/;
+const regionId = /^[a-z]{2,3}-[a-z]+-\d+$/;
 const templateName = /\.(?:tf(?:\.json)?|zip)$/i;
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const text = (value, max) => typeof value === 'string' && value.trim().length <= max ? value.trim() : '';
@@ -38,6 +39,22 @@ function visibilityOf(value) {
   if (value == null) return 'internal_test';
   if (!['internal_test', 'public'].includes(value)) throw new Error('visibility 字段须为 internal_test 或 public。');
   return value;
+}
+
+function regionsOf(value) {
+  if (value == null || value.length === 0) return [];
+  if (!Array.isArray(value)) throw new Error('regions 字段须为数组。');
+  if (!value.length) throw new Error('regions 字段须至少包含一个区域资产。');
+  return value.map((item, index) => {
+    const field = 'regions[' + index + ']';
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(field + ' 字段须为对象。');
+    const region = strictText(item.region, 32, field + '.region');
+    if (!regionId.test(region)) throw new Error(field + '.region 须为有效区域 ID，例如 cn-north-4。');
+    const templateUrl = httpsUrl(item.templateUrl, field + '.templateUrl');
+    const checksum = strictText(item.checksum, 64, field + '.checksum').toLowerCase();
+    if (!templateUrl || !checksum) throw new Error(field + ' 须包含区域、模板地址和 SHA-256。');
+    return { region, templateUrl, checksum };
+  });
 }
 
 function bomOf(value) {
@@ -197,6 +214,7 @@ function normalize(draft) {
   const entryParams = strictText(draft.entryParams, 256, 'entryParams');
   const bom = bomOf(draft.bom);
   const delivery = deliveryOf(draft.delivery);
+  const regions = regionsOf(draft.regions);
   const asset = {
     id, version, name: text(draft.name, 160), app: text(draft.app, 160),
     description: text(draft.description, 2500), category: text(draft.category, 160),
@@ -206,6 +224,7 @@ function normalize(draft) {
     output: text(draft.output, 128), templateUrl: text(draft.templateUrl, 2048),
     checksum: text(draft.checksum, 64).toLowerCase(),
     parameterOptions: Object.fromEntries(Object.entries(draft.parameterOptions || {})),
+    regions,
     owner, detailUrl, docs, visibility, changelog, entryParams, bom, delivery
   };
   if (!asset.name) throw new Error('请填写方案名称。');
@@ -225,6 +244,15 @@ function checkedUrl(raw) {
     throw new Error('模板地址须为华为云 OBS HTTPS 对象地址，格式为 tf、tf.json 或 zip，且不携带凭证或查询参数。');
   }
   return url;
+}
+
+function regionArtifactOf(asset, region) {
+  if (!asset?.regions?.length) return asset;
+  const artifact = region
+    ? asset.regions.find((item) => item.region === region)
+    : asset.regions[0];
+  if (!artifact) return null;
+  return { ...asset, ...artifact };
 }
 
 async function boundedDownload(url, fetcher) {
@@ -519,6 +547,13 @@ export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = nu
       throw new Error('请填写应用名称、方案说明、预置 Prompt、企业项目参数和交付 Output。');
     }
     const parsed = await verifyTemplate(asset, fetcher);
+    if (asset.regions?.length) {
+      parsed.regionArtifacts = {};
+      for (const region of asset.regions) {
+        const regionAsset = regionArtifactOf(asset, region.region);
+        parsed.regionArtifacts[region.region] = await verifyTemplate(regionAsset, fetcher);
+      }
+    }
     const addresses = new Set(parsed.plan.resources.map((resource) => resource.address));
     for (const mapping of asset.delivery.nodeMapping) {
       if (mapping.resource && !addresses.has(mapping.resource)) {
@@ -628,15 +663,17 @@ export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = nu
       appendAudit(row, 'rollback', operator, version, row.releases[version].checksum, { from, to: version });
       return row;
     }),
-    resolve: async (id, version) => {
+    resolve: async (id, version, region) => {
       if (!solutionId.test(id || '') || (version && !versionId.test(version))) return null;
       const catalog = await read();
       const row = own(catalog, id) && catalog[id];
       if (!row?.activeVersion) return null;
       const release = row.releases[version || row.activeVersion];
       if (!release) return null;
-      const parsed = await verifyTemplate(release, fetcher);
-      return { ...release, ...parsed };
+      const asset = regionArtifactOf(release, region);
+      if (!asset) return null;
+      const parsed = await verifyTemplate(asset, fetcher);
+      return { ...asset, ...parsed };
     }
   };
 }
