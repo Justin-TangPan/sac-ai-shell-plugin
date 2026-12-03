@@ -596,7 +596,8 @@ export function createEngine(options = {}) {
         instance = { id, conversationId: c.id, label: c.name, solutionId: c.release.id,
           solutionVersion: c.release.version, createdAt: nowIso(), simulated: false,
           region: c.config.region || '以 Terraform 工作区为准', spec: c.config.spec || '',
-          disk: null, band: null, stackId: null, taskId: null,
+          disk: null, band: null, stackId: deployment.stackId || null, stackName: deployment.stackName || null,
+          taskId: deployment.taskId || null,
           resources: [], state: 'running', source: 'terraform-state' };
         db.instances.set(id, instance);
         c.instanceId = id;
@@ -605,7 +606,7 @@ export function createEngine(options = {}) {
       const resources = deployment.resources.map((resource) => ({ type: resource.type, id: resource.id || resource.address,
         name: resource.address, detail: 'Terraform 状态记录；运行健康待云上核验', state: '已记录' }));
       const next = { state: deployment.destroyed ? 'uninstalled' : 'running', accessUrl: deployment.accessUrl,
-        resources, health: 'unknown', simulated: false };
+        resources, health: 'unknown', simulated: false, source: deployment.source || 'terraform-state' };
       if (JSON.stringify(next) !== JSON.stringify(Object.fromEntries(Object.keys(next).map((key) => [key, instance[key]])))) {
         Object.assign(instance, next, { updatedAt: nowIso() });
         touch(c); persistSoon();

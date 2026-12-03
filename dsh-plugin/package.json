@@ -17,6 +17,7 @@
     "./rfs-api": "./rfs-api.js",
     "./rfs-http": "./rfs-http.js",
     "./rfs-bridge": "./rfs-bridge.js",
+    "./rfs-deploy": "./rfs-deploy.js",
     "./isolated-test": "./isolated-test.js",
     "./design-tokens": "./design-tokens.js",
     "./my-solutions": "./my-solutions.js",
@@ -61,6 +62,7 @@
     "rfs-api.js",
     "rfs-http.js",
     "rfs-bridge.js",
+    "rfs-deploy.js",
     "isolated-test.js",
     "web-entry.js",
     "start-web.js"

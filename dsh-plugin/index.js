@@ -25,6 +25,7 @@ import { registerDeployRoute } from './web-entry.js';
 import { fixedWorkflow } from './fixed-workflow.js';
 import { parameterValueAllowed } from './parameter-schema.js';
 import { createRfsDeploymentChannel } from './rfs-channel.js';
+import { runRfsCleanup, runRfsDeployment } from './rfs-deploy.js';
 
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url));
 const hostProfileDir = process.env.SAC_DSH_PROFILE_DIR
@@ -546,12 +547,13 @@ export function apply(ctx, config = {}) {
   // —— 工具 2：部署交付（确认 → 提交 → 进度/诊断/重试）——
   tool({
     name: 'solution_deploy',
-    description: 'AI 商用部署工作台·部署交付（模拟 RFS，不创建真实资源）。'
+    description: 'AI 商用部署工作台·部署交付。'
       + 'submit 提交部署：必须先有有效报价（solution_workbench action=quote）且校验通过；confirm=true 仅在向用户展示最终配置与费用并获得明确同意后传入。'
+      + 'rfs 执行真实 RFS 部署：创建空栈、生成执行计划、Apply 并回灌工作台实例；cleanup 使用 RFS 资源栈一键清理。'
       + 'status 查询任务进度；diagnose 诊断失败原因；retry 按修复卡 repairKey 授权重试（仅超时类故障可自动重试，VPC/名称冲突需工单）；'
       + 'decline 拒绝修复；arm_fault 预置模拟故障用于演示异常流程（仅模拟环境）。',
     parameters: {
-      action: { type: 'string', required: true, description: 'submit | status | diagnose | retry | decline | arm_fault' },
+      action: { type: 'string', required: true, description: 'submit | rfs | cleanup | status | diagnose | retry | decline | arm_fault' },
       sessionId: { type: 'string', description: '目标会话 ID；省略时使用最近活跃会话' },
       confirm: { type: 'boolean', description: 'submit：用户明确同意配置与费用后设为 true' },
       repairKey: { type: 'string', description: 'retry/decline：修复授权卡 key（diagnose 结果或失败卡片中给出）' },
@@ -563,6 +565,41 @@ export function apply(ctx, config = {}) {
       if (!args) return wrap(fail('WORKBENCH_UNBOUND', '当前对话未绑定固定方案。'));
       switch (args.action) {
         case 'submit': return wrap(engine.deploy(args));
+        case 'rfs': {
+          if (args.confirm !== true) return wrap(fail('CONFIRM_REQUIRED', '真实 RFS 部署必须先展示资源、费用和影响，并取得用户明确同意。'));
+          const session = engine.deploymentSession(engine.boundSession(execution.agent.id));
+          const projectIdResult = await cloud.discoverProject(session.release?.region || 'cn-north-4');
+          if (!projectIdResult.ok) return wrap(fail('RFS_PROJECT_UNAVAILABLE', projectIdResult.error.message));
+          try {
+            const result = await runRfsDeployment({
+              engine,
+              session,
+              catalogDir: cfg.catalogDir,
+              projectId: projectIdResult.projectId,
+              getCredentials: resolveHuaweiCreds
+            });
+            return wrap({ ok: true, payload: { ...result, view: engine.overview({ sessionId: session.id }).payload.view } });
+          } catch (error) {
+            return wrap(fail('RFS_DEPLOY_FAILED', error.message));
+          }
+        }
+        case 'cleanup': {
+          if (args.confirm !== true) return wrap(fail('CONFIRM_REQUIRED', '一键清理会删除 RFS 资源栈及关联资源，必须取得用户明确同意。'));
+          const session = engine.deploymentSession(engine.boundSession(execution.agent.id));
+          const projectIdResult = await cloud.discoverProject(session.release?.region || 'cn-north-4');
+          if (!projectIdResult.ok) return wrap(fail('RFS_PROJECT_UNAVAILABLE', projectIdResult.error.message));
+          try {
+            const result = await runRfsCleanup({
+              engine,
+              session,
+              projectId: projectIdResult.projectId,
+              getCredentials: resolveHuaweiCreds
+            });
+            return wrap({ ok: true, payload: { ...result, view: engine.overview({ sessionId: session.id }).payload.view } });
+          } catch (error) {
+            return wrap(fail('RFS_CLEANUP_FAILED', error.message));
+          }
+        }
         case 'status': return wrap(engine.task(args));
         case 'diagnose': return wrap(engine.diagnose(args));
         case 'retry': return wrap(engine.retry(args));
