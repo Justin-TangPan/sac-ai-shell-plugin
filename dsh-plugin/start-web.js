@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 const pluginDir = fileURLToPath(new URL('.', import.meta.url));
 const defaultStateDir = path.resolve(pluginDir, '../.sac-web');
 const packageName = '@local/ai-deploy-workbench';
+export const DEFAULT_WEB_PORT = '5000';
 
 function run(executable, args, env, stdio = 'inherit') {
   return new Promise((resolve, reject) => {
@@ -82,7 +83,7 @@ export function buildPreviewPresetOverrides() {
 async function main() {
   if (process.platform !== 'win32') throw new Error('本地启动器需要 Windows AI Shell 桌面安装。');
   const { values } = parseArgs({ options: {
-    port: { type: 'string', default: '0' },
+    port: { type: 'string', default: DEFAULT_WEB_PORT },
     profile: { type: 'string', default: 'web' },
     'state-dir': { type: 'string' },
     'catalog-dir': { type: 'string' },

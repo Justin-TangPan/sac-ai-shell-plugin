@@ -39,6 +39,7 @@ export function buildDeploymentCheckSummary({ schema = {}, config = {}, validati
   const missing = Object.entries(schema).filter(([key, field]) => field?.required === true
     && (config[key] == null || String(config[key]).trim() === '')).map(([key, field]) => field?.label || (key === 'admin_password' ? '实例登录密码' : key));
   const checks = evidence?.prechecks || null;
+  const quotaOnly = checks?.scope === 'quota';
   const epsDeclaredOnly = checks?.epsDeclarationOnly === true;
   const evidenceStale = evidence?.prechecksStale === true || (evidence?.plan?.saved === true && evidence?.plan?.current !== true);
   const hasFailedChecks = !!checks?.failItems?.length;
@@ -47,7 +48,7 @@ export function buildDeploymentCheckSummary({ schema = {}, config = {}, validati
   let status = '未开始';
   if (checking) status = '检查中';
   else if (failed || hasFailedChecks) status = '未通过';
-  else if (evidenceStale || (checks && (epsDeclaredOnly || hasUnknownChecks || !epsAcknowledged || checks.epsVerified !== true))) status = '待确认';
+  else if (evidenceStale || (checks && (quotaOnly ? hasUnknownChecks : (epsDeclaredOnly || hasUnknownChecks || !epsAcknowledged || checks.epsVerified !== true)))) status = '待确认';
   else if (checks?.allKnown && checks?.allPass && checks?.epsVerified === true && validation?.ok === true && !missing.length) status = '通过';
 
   const requiredText = missing.length ? `待填写：${missing.join('、')}` : '必填参数已填写';
@@ -55,7 +56,8 @@ export function buildDeploymentCheckSummary({ schema = {}, config = {}, validati
   const epsText = epsDeclaredOnly ? '已选择账号默认企业项目作为交付方式；EPS 权限与资源归属尚未核验' : checks?.unknownItems?.includes('eps_scope') ? 'EPS 权限与归属待确认' : !epsAcknowledged ? '请选择交付方式：接受账号默认企业项目，或选择已有/新建项目（后者需产品裁决并接通 EPS 域级通道）' : '账号默认企业项目已确认；EPS 真实 ID、权限与归属待只读预检核验';
   const planText = evidence?.plan?.current ? '部署清单已与当前配置匹配' : '部署清单待生成或配置已变化';
   const quoteText = evidence?.quote?.complete ? '真实报价已获取' : '尚未获取真实报价';
-  const canContinue = status === '通过' && validation?.ok === true && missing.length === 0 && evidence?.plan?.current === true && evidence?.quote?.complete === true && checks?.epsDeclarationOnly !== true && checks?.epsVerified === true;
+  const canContinue = status === '通过' && validation?.ok === true && missing.length === 0 && evidence?.plan?.current === true && evidence?.quote?.complete === true
+    && (quotaOnly || (checks?.epsDeclarationOnly !== true && checks?.epsVerified === true));
   const nextAction = missing.length ? requiredText : evidenceStale ? '配置已变化，重新运行只读预检并生成当前部署清单。' : !epsAcknowledged ? '请先确认 EPS 交付方式：接受账号默认企业项目，或按产品裁决选择已有/新建项目并接通 EPS 域级通道。' : epsDeclaredOnly ? '已选择账号默认企业项目；EPS 真实 ID、权限与资源归属尚未核验，实际部署门槛待产品裁决或只读 EPS 通道接通。' : status === '通过' ? '检查已通过，可查看部署清单与费用。' : status === '未通过' ? '修正未通过项后重新运行只读预检。' : '运行只读预检；此操作不会创建云资源。';
   return { status, missing, requiredText, capacityText, epsText, planText, quoteText, nextAction, canContinue, epsAcknowledged };
 }

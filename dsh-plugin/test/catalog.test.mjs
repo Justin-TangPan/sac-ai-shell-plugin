@@ -65,7 +65,8 @@ test('publishes and pins immutable versions, verifies bytes again on every entry
     variable: 'enterprise_project_id', declared: true, sensitive: false, hasDefault: true,
     defaultValue: null, description: '为空时按账号默认企业项目处理。'
   });
-  assert.deepEqual(earlier.schema.vpc_name.options, ['lab', 'production']);
+  assert.equal(earlier.schema.vpc_name.type, 'text');
+  assert.equal(earlier.schema.vpc_name.default, 'lab');
   assert.equal(await catalog.resolve(draft.id, '9.0.0'), null);
   bytes = Buffer.from('mutated');
   await assert.rejects(catalog.resolve(draft.id), /摘要不一致/);
@@ -99,18 +100,38 @@ test('published template configuration is isolated by DSH session and never ente
 
 
 test('required non-secret text parameters accept account resource names and block missing or unsafe deployment inputs', () => {
-  const bytes = Buffer.from(template.toString() + '\nvariable "keypair_name" {\n type = string\n default = ""\n }');
-  const asset = { ...draft, parameterOptions: { ...draft.parameterOptions,
-    keypair_name: { type: 'text', required: true, maxLength: 64 } } };
+  const bytes = Buffer.from(template.toString() + `
+variable "resource_name" {
+  type = string
+  validation {
+    condition = length(regexall("^[A-Za-z0-9_-]+$", var.resource_name)) > 0
+    error_message = "invalid resource name"
+  }
+}`);
+  const asset = { ...draft, parameterOptions: {} };
   const parsed = parseTemplate(new URL(draft.templateUrl), bytes, asset);
-  assert.equal(parsed.schema.keypair_name.type, 'text');
+  assert.equal(parsed.schema.resource_name.type, 'text');
   const engine = createEngine();
   const id = engine.openRelease({ ...asset, ...parsed }, 'text-input-session').payload.sessionId;
-  assert.equal(engine.updateConfig({ sessionId: id, key: 'keypair_name', value: '' }).ok, false);
-  assert.equal(engine.updateConfig({ sessionId: id, key: 'keypair_name', value: '../secret' }).ok, false);
-  assert.equal(engine.updateConfig({ sessionId: id, key: 'keypair_name', value: 'my-prod-key_1' }).ok, true);
-  assert.equal(engine.overview({ sessionId: id }).payload.view.config.keypair_name, 'my-prod-key_1');
-  assert.throws(() => parseTemplate(new URL(draft.templateUrl), Buffer.from(bytes.toString().replace('type = string\n default = ""', 'type = string\n sensitive = true\n default = ""')), asset), /文本参数/);
+  assert.equal(engine.updateConfig({ sessionId: id, key: 'resource_name', value: '' }).ok, false);
+  assert.equal(engine.updateConfig({ sessionId: id, key: 'resource_name', value: '../secret' }).ok, false);
+  assert.equal(engine.updateConfig({ sessionId: id, key: 'resource_name', value: 'my-prod-name_1' }).ok, true);
+  assert.equal(engine.overview({ sessionId: id }).payload.view.config.resource_name, 'my-prod-name_1');
+});
+
+test('Terraform validation enums drive selectable resource configuration', () => {
+  const bytes = Buffer.from(template.toString() + `
+variable "charging_mode" {
+  type = string
+  default = "postPaid"
+  validation {
+    condition = contains(["postPaid", "prePaid"], var.charging_mode)
+    error_message = "invalid charging mode"
+  }
+}`);
+  const parsed = parseTemplate(new URL(draft.templateUrl), bytes, { ...draft, parameterOptions: {} });
+  assert.deepEqual(parsed.schema.charging_mode.options, ['postPaid', 'prePaid']);
+  assert.equal(parsed.schema.charging_mode.default, 'postPaid');
 });
 
 test('sensitive password parameter becomes a secret schema without echoing its value', () => {

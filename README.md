@@ -12,7 +12,7 @@
 - **运营发布与版本管理**：单一管理员密码保护本地运营后台，支持草稿校验、发布 / 下线与版本回退；发布记录含操作类别、时间、版本及模板摘要。
 - **Terraform 资产核验**：接受 OBS HTTPS 模板（`.tf` / `.tf.json` / 根模块同目录 `.zip`）并配 SHA-256 摘要；每次解析与部署准备都重验字节，拒绝本地路径、路径逃逸与符号链接。
 - **受管模板寻址**：`catalog://sha256/<摘要>/<文件名>`，按摘要定位受管模板。
-- **参数白名单与表单**：以解析后的 Terraform 内容生成规划与参数表单（`hcl2-parser`），开放参数限定为有默认值的非敏感标量变量。
+- **Terraform 原生参数表单**：由模板 `variable` 的默认值、类型、`sensitive` 与 `validation` 派生资源配置表单；运营端只做解析预览，不再手工维护参数白名单。
 - **凭据与权限**：华为云凭证经 AI Shell 原生凭证库读取，在宿主内完成 IAM 只读校验，不复制凭据文件。
 - **会话与工作区隔离**：固定方案必须先调用原生 `create_deployment`，再由工作台 `prepare` 写入经摘要核验的 Terraform；原生 plan / pricing / apply 保留宿主权限与审批门禁。
 - **读写隔离**：面板 GET 只读，写操作用同源随机令牌 + POST；预览版 Host 策略阻止 apply / destroy 与 OpenAPI 写请求。
@@ -50,7 +50,7 @@ Set-Location .\dsh-plugin
 npm ci
 npm run build
 npm test
-npm run web -- --port 60471
+npm run web -- --port 5000
 ```
 
 启动器使用 Windows 已安装的 AI Shell 运行时，在本项目 `.sac-web` 下创建独立运行配置、方案目录、工作区与会话数据，不复用日常 AI Shell 的对话或工作区。服务监听 `127.0.0.1`，默认打开浏览器完成 AI Shell 本地认证（自动化验证可加 `--no-open`）。开发环境以只读姿态启动。
@@ -58,7 +58,7 @@ npm run web -- --port 60471
 需要真实询价与配额预检时：
 
 ```powershell
-npm run web -- --port 60471 --enable-cloud
+npm run web -- --port 5000 --enable-cloud
 ```
 
 ### 运营后台
@@ -66,23 +66,23 @@ npm run web -- --port 60471 --enable-cloud
 ```powershell
 Set-Location .\dsh-plugin
 $env:SAC_CATALOG_DIR = '<方案目录>'
-$env:SAC_WORKBENCH_WEB_URL = 'http://127.0.0.1:60471'
+$env:SAC_WORKBENCH_WEB_URL = 'http://127.0.0.1:5000'
 npm run admin
 ```
 
-浏览器进入 <http://127.0.0.1:8587/>。运营后台仅使用一个管理员密码。当前开发验收期默认密码为 `1234`，也可通过环境变量 `SAC_ADMIN_PASSWORD` 覆盖；未显式配置时直接使用默认密码启动。该密码授权所有运营后台功能，操作审计操作者记为 `admin`；本版本不提供人员身份映射或方案级权限。发布资产前仍须满足相应的真实隔离测试和审批门禁。
+浏览器进入 <http://127.0.0.1:6000/>。运营后台仅使用一个管理员密码。当前开发验收期默认密码为 `1234`，也可通过环境变量 `SAC_ADMIN_PASSWORD` 覆盖；未显式配置时直接使用默认密码启动。该密码授权所有运营后台功能，操作审计操作者记为 `admin`；本版本不提供人员身份映射或方案级权限。发布资产前仍须满足相应的真实隔离测试和审批门禁。
 
 ## 方案注册
 
 1. 填写 Solution ID、版本、应用名、简介、预置 Prompt、企业项目参数与 Outputs；专属 Skill 按方案选填。
 2. 提供可读取的华为云 OBS HTTPS 模板及其 SHA-256 摘要。
-3. 在「可修改参数及允许值」录入 JSON（如 `{"instance_name":["lab","prod"]}`），键应为模板中有默认值的非敏感标量变量。
+3. 不再手工录入参数白名单。保存模板地址与摘要后执行资产校验，系统解析原生 `variable`、默认值、类型、敏感性与 `validation`，并在「资源配置」页签展示客户端将生成的表单字段。
 4. 保存草稿并执行资产校验（源地址、摘要、Terraform 语法、资源、参数、企业项目变量、Outputs）。
 5. 管理员完成后台审核后发布；更新资产时保存并发布新版本，下线后入口停止接受新部署。
 
 ## Hermes 示例
 
-`solution_id=hermes-agent` 为独立发布的固定交付方案，入口为 `/deploy?solution_id=hermes-agent`。用户在资源选购页可改配规格、磁盘、带宽与计费选项，并填写已有 SSH 密钥对名称（仅名称，不提供私钥）；文本参数白名单仅接受字母、数字、下划线与连字符。Hermes 1.0.3 Terraform 声明了 `enterprise_project_id`（默认 `null`），但当前 catalog 参数白名单及工作台表单未开放 EPS 选择/注入；EPS 默认声明不代表实际项目 ID 或权限已核验。该项按 P0 缺口跟踪，不能通过自由文本或手工 tfvars 绕过发布契约。
+`solution_id=hermes-agent` 为独立发布的固定交付方案，入口为 `/deploy?solution_id=hermes-agent`。用户在资源选购页可改配规格、磁盘、带宽与计费选项，并填写 ECS 登录密码（敏感值，不回显、不进入对话、日志或输出）。部署前检查仅保留「资源配额」和「获取真实报价」两个只读操作。Hermes Terraform 声明了 `enterprise_project_id`（默认 `null`），当前工作台不开放 EPS 选择/注入；EPS 默认声明不代表实际项目 ID 或权限已核验。该项按 P0 缺口跟踪，不能通过自由文本或手工 tfvars 绕过发布契约。
 
 ## 说明
 

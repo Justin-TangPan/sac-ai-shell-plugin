@@ -190,19 +190,22 @@ export function apply(ctx, config = {}) {
   };
   const precheckGateErrors = (c) => {
     const pc = readPrechecksDoc(c);
-    if (!pc) return [{ code: 'PRECHECKS_REQUIRED', message: '尚未执行真实预检：配额/可售/企业项目/网络冲突状态未知。', advice: '在资源选购阶段运行「华为云只读预检」后重新校验。' }];
+    if (!pc) return [{ code: 'PRECHECKS_REQUIRED', message: '尚未执行资源配额检查。', advice: '在资源选购阶段运行「资源配额」后重新校验。' }];
     if (String(pc.solution_id) !== String(c.release.id) || String(pc.release_version) !== String(c.release.version) || Number(pc.config_version) !== Number(c.configVersion || 1)) {
-      return [{ code: 'PRECHECKS_STALE', message: '预检证据与当前发布版本/配置不一致（配置已变更后须重检）。', advice: '参数变更后重新执行只读预检。' }];
+      return [{ code: 'PRECHECKS_STALE', message: '资源配额证据与当前发布版本/配置不一致（配置已变更后须重检）。', advice: '参数变更后重新执行资源配额检查。' }];
     }
-    if (pc.plan_digest !== c.release.checksum || !Array.isArray(pc.items) || pc.items.length < 13
+    const quotaItems = ['iam_project', 'iam_auth_scope', 'ecs_quota', 'vpc_quota', 'vpc_quota_v3', 'ims_image_quota', 'eip_bandwidth_limit'];
+    const quotaScope = pc.scope === 'quota';
+    const requiredItems = quotaScope ? quotaItems : null;
+    if (pc.plan_digest !== c.release.checksum || !Array.isArray(pc.items) || (quotaScope && !requiredItems.every((name) => pc.items.some((x) => x?.item === name)))
       || pc.all_known !== true || pc.all_pass !== true || pc.items.some((x) => x?.status !== 'pass')) {
-      return [{ code: 'PRECHECKS_INVALID', message: '预检证据摘要或完整性检查未通过；未知、失败或缺项均不可部署。', advice: '重新执行只读预检并检查所有预检项。' }];
+      return [{ code: 'PRECHECKS_INVALID', message: '资源配额证据摘要或完整性检查未通过；未知、失败或缺项均不可部署。', advice: '重新执行资源配额检查。' }];
     }
     const unknownItems = (pc.items || []).filter((x) => x?.status === 'unknown').map((x) => x?.item);
     const failItems = (pc.items || []).filter((x) => x?.status === 'fail').map((x) => x?.item);
     const out = [];
-    if (unknownItems.length) out.push({ code: 'PRECHECKS_UNKNOWN', message: `存在 ${unknownItems.length} 项未知预检（${unknownItems.join('、')}）：未知即不可部署（红线）。`, advice: '修复凭据/通道后重新执行只读预检。' });
-    if (failItems.length) out.push({ code: 'PRECHECKS_FAIL', message: `存在 ${failItems.length} 项未通过预检（${failItems.join('、')}）。`, advice: '按各项 reason/advice 调整配置或提交配额工单，随后重新预检。' });
+    if (unknownItems.length) out.push({ code: 'PRECHECKS_UNKNOWN', message: `存在 ${unknownItems.length} 项未知资源配额检查（${unknownItems.join('、')}）：未知即不可部署（红线）。`, advice: '修复凭据/通道后重新执行资源配额检查。' });
+    if (failItems.length) out.push({ code: 'PRECHECKS_FAIL', message: `存在 ${failItems.length} 项未通过资源配额检查（${failItems.join('、')}）。`, advice: '按各项 reason/advice 调整配置或提交配额工单，随后重新检查。' });
     return out;
   };
   // Match the DSH native workbench bridge contract: nested calls use the root
@@ -225,7 +228,7 @@ export function apply(ctx, config = {}) {
       nativeDomainId: async () => (await resolveAuth()).domainId || null,
       nativeRequest: ({ method, url, headers }) => nativeReadTool('aishell__openapi_request', { method, url, headers })
     });
-    const r = await nativeCloud.runPrechecks({ region: derived.region, plan: derived.plan, epsAcknowledged });
+    const r = await nativeCloud.runPrechecks({ region: derived.region, plan: derived.plan, epsAcknowledged, scope: 'quota' });
     if (derived.unknown.length) {
       r.items.push({ item: 'template_plan', api: 'verified Terraform HCL parser', status: 'unknown', reason: derived.unknown.join('；'),
         evidence: { checked_at: new Date().toISOString(), api: 'verified Terraform HCL parser' } });
@@ -244,6 +247,7 @@ export function apply(ctx, config = {}) {
       session_id: session.id, solution_id: session.release.id, release_version: session.release.version,
       config_version: Number(session.configVersion || 1), region: r.region, project_id: r.projectId,
       checked_at: new Date().toISOString(),
+      scope: 'quota',
       plan_digest: session.release.checksum || null,
       source: 'verified Terraform workspace; resource inputs derived from HCL',
       items: (r.items || []).map((x) => ({ item: x.item, status: x.status, api: x.api, reason: x.reason || null, advice: x.advice || null, evidence: x.evidence || null, summary: x.summary || null })),

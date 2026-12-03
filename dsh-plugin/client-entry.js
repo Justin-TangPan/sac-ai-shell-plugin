@@ -623,24 +623,15 @@ function buildCSS() {
             try { await act('precheck', { dsh, epsAcknowledged }); }
             finally { setPrecheckRunning(false); }
           };
-          const row = (label, value, key) => h('div', { className: 'aiwb2-check-row', key }, h('span', { className: 'aiwb2-check-label' }, label), h('span', null, value));
           return h('section', { className: 'aiwb2-card aiwb2-precheck-card', 'aria-label': '部署前检查' },
             h('div', { className: 'aiwb2-check-head' },
-              h('div', null, h('div', { className: 'aiwb2-check-title' }, '部署前检查'), h('div', { className: 'aiwb2-check-sub' }, '检查配置、配额和部署条件；只读操作，不会创建云资源。')),
-              h('span', { className: `aiwb2-check-badge ${badge}` }, summary.status)),
-            h('div', { className: 'aiwb2-check-rows' },
-              row('必填参数', summary.requiredText, 'required'), row('配额与规格', summary.capacityText, 'capacity'),
-              row('企业项目', summary.epsText, 'eps'), row('部署清单', summary.planText, 'plan'), row('真实报价', summary.quoteText, 'quote')),
-            h('div', { className: 'aiwb2-eps-block' },
-              h('label', { className: 'aiwb2-eps-check' }, h('input', { type: 'checkbox', checked: epsAcknowledged, disabled: busy, onChange: (e) => setEpsAcknowledged(e.target.checked) }), h('span', null, '使用账号默认企业项目')),
-              h('p', null, epsAcknowledged ? '已选择账号默认企业项目作为交付方式（客户确认）；该确认不代表 EPS 权限或资源归属已核验。' : '请选择是否接受账号默认企业项目作为交付方式；如需选择已有项目或另行创建项目，需产品裁决并接通 EPS 域级通道。')),
-            !v.hostDeployment?.prechecks ? h('div', { className: 'aiwb2-check-empty' }, summary.missing.length ? `必填项待填写：${summary.missing.join('、')}；只读预检可先运行，部署前需补填。` : '尚未运行只读预检。运行后查看配额、规格和可确认的部署条件（不依赖必填项）。') : null,
-            summary.status === '未通过' ? h('div', { className: 'aiwb2-check-empty fail' }, val.errors?.[0]?.advice || '存在未通过项，请查看检查结果并修正配置。') : null,
-            h('div', { className: 'aiwb2-check-actions' }, h('button', { className: 'aiwb2-btn', disabled: busy || precheckRunning, onClick: runPrecheck }, precheckRunning ? '正在运行只读预检…' : '运行只读预检'),
+              h('div', null, h('div', { className: 'aiwb2-check-title' }, '部署前检查'), h('div', { className: 'aiwb2-check-sub' }, '运行资源配额检查并获取报价；均为只读操作，不会创建云资源。'))),
+            h('div', { className: 'aiwb2-check-actions' },
+              h('button', { className: 'aiwb2-btn', disabled: busy || precheckRunning, onClick: runPrecheck }, precheckRunning ? '正在检查资源配额…' : '资源配额'),
               h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('workflow', { operation: 'quote' }) }, v.hostDeployment?.quote?.complete ? '重新获取真实报价' : '获取真实报价'),
-              summary.missing.length ? h('span', { className: 'aiwb2-check-hint' }, `必填项未填：${summary.missing.join('、')}（部署前补填）`) : null),
+              h('span', { className: `aiwb2-check-badge ${badge}`, title: summary.nextAction }, summary.status)),
             h('details', { className: 'aiwb2-check-details' }, h('summary', null, '查看检查证据与技术详情'),
-              h('p', null, 'Hermes Terraform 声明了 enterprise_project_id，默认值为 null；当前 catalog 参数白名单未开放此变量。EPS 只读预检会在 AI Shell 认证返回域 ID 时透传 X-Domain-Id；是否取得项目清单、权限及资源归属，以本次实际检查证据为准。此复选框只记录客户接受默认项目作为交付方式，不计为 EPS 核验通过。'),
+              h('p', null, '资源配置由 Terraform 模板变量、默认值与校验规则生成。资源配额检查读取当前目标配置；获取报价基于当前部署清单执行。企业项目、权限与归属等底层证据保留在技术详情中，不作为客户操作入口。'),
               h(HostDeploymentEvidence, { evidence: v.hostDeployment })));
         })() : null,
         v.solution.published ? null : !val.ok ? h('div', { className: 'aiwb2-warn' }, (val.errors?.[0]?.advice || '通过真实配额预检后才能部署。')) : null,
@@ -1202,8 +1193,7 @@ function buildCSS() {
             if (v.solution.previewOnly) return h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('workflow', { operation: 'quote' }) }, '获取真实报价');
             const requiredMissing = Object.entries(v.schema || {}).some(([key, field]) => field?.required === true && (v.config?.[key] == null || String(v.config[key]).trim() === ''));
             const gatesReady = !requiredMissing && v.validation?.ok === true && v.hostDeployment?.prechecks?.allKnown === true
-              && v.hostDeployment?.prechecks?.allPass === true && !v.hostDeployment?.prechecks?.epsDeclarationOnly
-              && v.hostDeployment?.prechecks?.epsVerified === true
+              && v.hostDeployment?.prechecks?.allPass === true
               && v.hostDeployment?.plan?.current === true && v.hostDeployment?.quote?.complete === true;
             return h('button', { className: 'aiwb2-btn', disabled: busy || !gatesReady,
               title: gatesReady ? '仅进入部署清单审查，不会直接创建资源' : '请先完成必填参数、只读预检、部署清单和真实报价检查',

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildHostArgs, buildPreviewPresetOverrides, configurePluginDependency } from '../start-web.js';
+import { buildHostArgs, buildPreviewPresetOverrides, configurePluginDependency, DEFAULT_WEB_PORT } from '../start-web.js';
 
 const packageName = '@local/ai-deploy-workbench';
 
@@ -52,6 +52,10 @@ test('launcher injects the configured plugin once through the runtime --patch ar
   assert.equal(args.filter((arg) => arg === '--patch').length, 1);
   assert.deepEqual(args.slice(-5), ['--host', '127.0.0.1', '--port', '60476', '--no-open']);
   assert.ok(args.includes('workbench.patch.yml'));
+});
+
+test('web client defaults to port 5000', () => {
+  assert.equal(DEFAULT_WEB_PORT, '5000');
 });
 
 test('isolated preview keeps all built-in preset identities without re-registering shared prompt plugins', () => {

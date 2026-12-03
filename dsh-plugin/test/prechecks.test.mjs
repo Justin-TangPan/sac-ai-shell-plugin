@@ -103,6 +103,18 @@ test('P3 预检：EPS 声明降级 pass，但 Flexus X 可售性因 postPaid 通
   for (const x of r.items) assert.ok(x.evidence?.checked_at && x.evidence?.api, `证据字段：${x.item}`);
 });
 
+test('V1.1 资源配额检查只保留配额相关项，不执行 EPS、名称、CIDR 或可售性检查', async () => {
+  const api = mkApi(greenRoutes());
+  const r = await api.runPrechecks({ region: 'cn-north-4', projectId: 'pid-1', plan: PLAN, scope: 'quota' });
+  assert.equal(r.scope, 'quota');
+  assert.deepEqual(r.items.map((x) => x.item), [
+    'iam_project', 'iam_auth_scope', 'ecs_quota', 'vpc_quota', 'vpc_quota_v3', 'ims_image_quota', 'eip_bandwidth_limit'
+  ]);
+  assert.equal(r.items.some((x) => ['flavor_sellable', 'image_usable', 'name_conflict', 'cidr_conflict', 'eps_scope'].includes(x.item)), false);
+  assert.equal(r.allKnown, true);
+  assert.equal(r.allPass, true);
+});
+
 test('P3 预检：EPS 未确认 → unknown，allKnown=false（未知即阻断）', async () => {
   const api = mkApi(greenRoutes());
   const r = await api.runPrechecks({ region: 'cn-north-4', projectId: 'pid-1', plan: PLAN, epsAcknowledged: false });

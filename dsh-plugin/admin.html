@@ -149,7 +149,6 @@ const FIELDS = [
   { k:'epsVar', label:'企业项目变量名（仅规划且无变量填 none）', group:'arch' },
   { k:'output', label:'应用访问 Output（无地址填 none）', group:'arch' },
   { k:'previewOnly', label:'仅规划预览', group:'arch', kind:'check' },
-  { k:'parameterOptions', label:'可修改参数及允许值（JSON 对象）', group:'resource', json:true, long:true },
   { k:'prompt', label:'预置 Prompt', group:'ai', long:true },
   { k:'skill', label:'专属 Skill 内容', group:'ai', long:true },
   { k:'delivery', label:'交付配置（JSON 对象：nodeMapping/stateMapping/healthCheck/exceptionPolicy/capability）', group:'delivery', json:true, long:true },
@@ -159,11 +158,10 @@ const FIELDS = [
   { k:'entryParams', label:'入口参数说明', group:'release', long:true },
 ];
 const JSON_DEFAULTS = {
-  parameterOptions: {},
   bom: [],
   delivery: { nodeMapping: [], stateMapping: {}, healthCheck: { enabled:false, type:'', urlTemplate:'' }, exceptionPolicy: {}, capability: { monitor:false, logs:false, resize:false, uninstall:false }, supportTicket: '' }
 };
-const DEFAULTS = { version:'1.0.0', epsVar:'enterprise_project_id', output:'app_url', visibility:'internal_test', parameterOptions:{}, bom:[], delivery: JSON_DEFAULTS.delivery };
+const DEFAULTS = { version:'1.0.0', epsVar:'enterprise_project_id', output:'app_url', visibility:'internal_test', bom:[], delivery: JSON_DEFAULTS.delivery };
 
 const state = { username:'', token:'', rows:[], activeId:null, view:'assets', tab:'basic', dirty:false, editingNew:false, editorSeed:{ values:DEFAULTS, clearId:false, bumpVersion:false } };
 const controls = new Map();
@@ -310,6 +308,13 @@ function buildControls() {
       controls.set(f.k, input);
     }
     tab.append(grid);
+    if (g[0] === 'resource') {
+      const preview = document.createElement('div');
+      preview.id = 'tf-schema-preview';
+      preview.className = 'card';
+      preview.innerHTML = '<h3>资源配置来自 Terraform 模板</h3><p class="muted">此页签不再手工维护参数白名单。填写模板地址和 SHA-256 后点击「校验资产」，系统会解析原生 variable、默认值、类型和 validation 并生成客户端配置表单。</p>';
+      tab.append(preview);
+    }
     byId('editor-body').append(tab);
   }
 }
@@ -393,7 +398,9 @@ function renderEditor() {
     return '草稿已保存。';
   }));
   byId('btn-validate').addEventListener('click', run(async () => {
-    const { plan } = await api('validate', readDraft());
+    const parsed = await api('validate', readDraft());
+    renderSchemaPreview(parsed);
+    const { plan } = parsed;
     return 'Terraform 校验通过，发现 ' + plan.resources.length + ' 个资源。' + (plan.requiredVariables.length ? ' 待提供必填变量：' + plan.requiredVariables.join('、') : '');
   }));
   byId('btn-preview').addEventListener('click', run(async () => {
@@ -416,13 +423,35 @@ function readDraft() {
     if (input.type === 'checkbox') out[key] = input.checked;
     else out[key] = input.value;
   }
-  out.parameterOptions = safeJson(controls.get('parameterOptions').value, {});
+  const currentRow = state.activeId ? rowOf(state.activeId) : null;
+  out.parameterOptions = currentRow?.draft?.parameterOptions || {};
   out.bom = safeJson(controls.get('bom').value, []);
   out.delivery = safeJson(controls.get('delivery').value, JSON_DEFAULTS.delivery);
   return out;
 }
 function safeJson(text, fallback) {
   try { return JSON.parse(text || ''); } catch { throw new Error('JSON 字段格式错误，请检查后重试。'); }
+}
+
+function renderSchemaPreview(parsed) {
+  const box = byId('tf-schema-preview');
+  if (!box || !parsed?.schema) return;
+  const rows = Object.entries(parsed.schema).map(([key, field]) => `
+    <tr>
+      <td>${esc(key)}</td>
+      <td>${esc(field.label || key)}</td>
+      <td>${esc(field.type || (field.options ? 'select' : 'text'))}</td>
+      <td>${esc(field.default ?? '')}</td>
+      <td>${esc(field.required ? '必填' : '可选')}</td>
+      <td>${esc(field.options ? field.options.join(' / ') : (field.pattern || ''))}</td>
+    </tr>`).join('');
+  box.innerHTML = `
+    <h3>资源配置来自 Terraform 模板</h3>
+    <p class="muted">以下字段由固定模板解析生成；保存草稿或发布不会修改模板，也不会新增手工参数。</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>变量</th><th>显示名</th><th>类型</th><th>默认值</th><th>必填</th><th>约束 / 可选值</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="6">暂无可开放变量。</td></tr>'}</tbody>
+    </table></div>`;
 }
 
 /* ---------- render: publish management ---------- */

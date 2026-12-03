@@ -293,6 +293,90 @@ export function parseTerraformFile(name, contents) {
   throw new Error('Terraform 语法校验失败：' + name);
 }
 
+const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function validationConditionOf(variable) {
+  const validation = Array.isArray(variable?.validation) ? variable.validation[0] : variable?.validation;
+  return String(validation?.condition || '');
+}
+
+function enumOptionsOf(condition, key) {
+  const match = condition.match(/contains\(\[([^\]]+)\]\s*,\s*([^)]+)\)/);
+  if (!match || !String(match[2]).includes('var.' + key)) return null;
+  const values = [];
+  const literal = /\s*(?:"((?:\\.|[^"])*)"|(-?\d+(?:\.\d+)?)|(true|false))\s*/g;
+  let item;
+  while ((item = literal.exec(match[1]))) {
+    if (item[1] !== undefined) values.push(JSON.parse('"' + item[1] + '"'));
+    else if (item[2] !== undefined) values.push(Number(item[2]));
+    else values.push(item[3] === 'true');
+  }
+  return values.length ? values : null;
+}
+
+function patternOf(condition, key) {
+  const match = condition.match(new RegExp('regexall\\("((?:\\\\.|[^"])*)"\\s*,\\s*var\\.' + escapeRegExp(key) + '\\)'));
+  if (!match) return null;
+  try {
+    const pattern = JSON.parse('"' + match[1] + '"');
+    new RegExp(pattern);
+    return pattern;
+  } catch {
+    return null;
+  }
+}
+
+function lengthBoundsOf(condition, key) {
+  const min = condition.match(new RegExp('length\\(var\\.' + escapeRegExp(key) + '\\)\\s*>=\\s*(\\d+)'));
+  const max = condition.match(new RegExp('length\\(var\\.' + escapeRegExp(key) + '\\)\\s*<=\\s*(\\d+)'));
+  return {
+    min: min ? Number(min[1]) : null,
+    max: max ? Number(max[1]) : null
+  };
+}
+
+function deriveTemplateParameterOptions(variables, epsVar, expansion) {
+  const options = Object.create(null);
+  for (const [key, variable] of variables) {
+    if (key === epsVar || !/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(key) || ['__proto__', 'constructor'].includes(key)) continue;
+    if (expansion.some((expression) => expression.includes('var.' + key))) continue;
+    if (variable.sensitive !== true && /(?:password|passwd|secret|token)/i.test(key)) {
+      throw new Error('敏感密码参数对应的 Terraform variable 必须声明 sensitive：' + key);
+    }
+    const hasDefault = own(variable, 'default');
+    if (variable.sensitive === true) {
+      if (hasDefault && variable.default !== '' && variable.default != null) {
+        throw new Error('敏感密码参数不得携带明文默认值：' + key);
+      }
+      const bounds = lengthBoundsOf(validationConditionOf(variable), key);
+      options[key] = {
+        type: 'secret',
+        required: !hasDefault || variable.nullable === false,
+        minLength: bounds.min ?? 8,
+        maxLength: bounds.max ?? 26
+      };
+      continue;
+    }
+    const condition = validationConditionOf(variable);
+    const enumOptions = enumOptionsOf(condition, key);
+    if (enumOptions) {
+      if (hasDefault && !enumOptions.some((value) => String(value) === String(variable.default))) {
+        throw new Error('Terraform 默认值不在 validation 枚举内：' + key);
+      }
+      options[key] = enumOptions;
+      continue;
+    }
+    const pattern = patternOf(condition, key);
+    options[key] = {
+      type: 'text',
+      required: !hasDefault || variable.nullable === false,
+      maxLength: 150,
+      ...(pattern ? { pattern } : {})
+    };
+  }
+  return options;
+}
+
 function parseTemplateFiles(files, asset) {
   const resources = new Map();
   const variables = new Map();
@@ -313,43 +397,34 @@ function parseTemplateFiles(files, asset) {
   if (asset.output !== 'none' && !outputs.has(asset.output)) throw new Error('模板缺少交付 Output：' + asset.output);
   const schema = Object.create(null);
   const expansion = [...resources.values()].map(({ count, for_each: forEach }) => JSON.stringify([count, forEach]));
-  for (const [key, options] of Object.entries(asset.parameterOptions)) {
+  for (const [key, options] of Object.entries(deriveTemplateParameterOptions(variables, asset.epsVar, expansion))) {
     const v = variables.get(key);
-    if (options?.type === 'text' && !Array.isArray(options)) {
-      if (!v || key === asset.epsVar || v.sensitive || typeof v.default !== 'string' ||
-          !/^[a-zA-Z0-9_-]+$/.test(key) || ['__proto__', 'constructor'].includes(key) ||
-          Object.keys(options).some((name) => !['type', 'required', 'maxLength'].includes(name)) ||
-          typeof options.required !== 'boolean' || !Number.isInteger(options.maxLength) || options.maxLength < 1 || options.maxLength > 150 ||
-          (v.default !== '' && (!/^[A-Za-z0-9_-]+$/.test(v.default) || v.default.length > options.maxLength))) {
-        throw new Error('文本参数须为非敏感字符串，限制长度及字母、数字、下划线和连字符：' + key);
-      }
-      if (expansion.some((expression) => expression.includes('var.' + key))) throw new Error('影响资源数量或集合的变量不可向客户开放：' + key);
-      schema[key] = { label: fieldLabel(key, v.description), help: fieldHelp(key, v.description), type: 'text', required: options.required,
-        maxLength: options.maxLength, pattern: '^[A-Za-z0-9_-]+$', default: v.default };
-      continue;
-    }
     if (options?.type === 'secret' && !Array.isArray(options)) {
-      if (!v || key === asset.epsVar || v.sensitive !== true || (v.default != null && v.default !== '') ||
-          !/^[a-zA-Z0-9_-]+$/.test(key) || ['__proto__', 'constructor'].includes(key) ||
-          Object.keys(options).some((name) => !['type', 'required', 'minLength', 'maxLength'].includes(name)) ||
+      if (!v || v.sensitive !== true || (v.default != null && v.default !== '') ||
           options.required !== true || !Number.isInteger(options.minLength) || options.minLength < 1 ||
           !Number.isInteger(options.maxLength) || options.maxLength < options.minLength || options.maxLength > 150) {
         throw new Error('敏感密码参数须为 sensitive 且无默认值，并声明 required/minLength/maxLength：' + key);
       }
-      if (expansion.some((expression) => expression.includes('var.' + key))) throw new Error('影响资源数量或集合的变量不可向客户开放：' + key);
       schema[key] = { label: fieldLabel(key, v.description), help: fieldHelp(key, v.description), type: 'secret', required: options.required,
         minLength: options.minLength, maxLength: options.maxLength, default: '' };
       continue;
     }
-    if (!v || key === asset.epsVar || v.sensitive || !/^[a-zA-Z0-9_-]+$/.test(key) || key === '__proto__' || key === 'constructor' ||
-      !Array.isArray(options) || !options.length || options.length > 100 ||
-      !['string', 'number', 'boolean'].includes(typeof v.default) ||
-      options.some((option) => typeof option !== typeof v.default || String(option).length > 150) ||
-      !options.includes(v.default)) {
-      throw new Error('参数白名单无效，须为非敏感标量且包含模板默认值：' + key);
+    if (options?.type === 'text' && !Array.isArray(options)) {
+      if (!v || typeof options.required !== 'boolean' || !Number.isInteger(options.maxLength) ||
+          options.maxLength < 1 || options.maxLength > 150) {
+        throw new Error('模板文本参数配置无效：' + key);
+      }
+      schema[key] = { label: fieldLabel(key, v.description), help: fieldHelp(key, v.description), type: 'text', required: options.required,
+        maxLength: options.maxLength, ...(options.pattern ? { pattern: options.pattern } : {}),
+        default: v.default == null ? '' : String(v.default) };
+      continue;
     }
-    if (expansion.some((expression) => expression.includes('var.' + key))) {
-      throw new Error('影响资源数量或集合的变量不可向客户开放：' + key);
+    if (!Array.isArray(options) || !options.length || options.length > 100) {
+      throw new Error('模板枚举参数无效：' + key);
+    }
+    const hasDefault = own(v, 'default');
+    if (hasDefault && !options.some((option) => String(option) === String(v.default))) {
+      throw new Error('模板默认值不在枚举参数内：' + key);
     }
     schema[key] = { label: fieldLabel(key, v.description), help: fieldHelp(key, v.description), options: [...new Set(options.map(String))], default: String(v.default) };
   }

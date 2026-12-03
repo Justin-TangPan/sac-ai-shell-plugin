@@ -486,7 +486,7 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
      * }
      * epsAcknowledged=true：用户显式接受未指定 EPS ID 时的账号默认项目（过渡声明，
      * 不等同于 EPS 范围/权限核验；证据中记录未核验状态，直至 Host Token 通道接通）。 */
-    async runPrechecks({ region: regionName, projectId: pid, plan = {}, epsAcknowledged = false } = {}) {
+    async runPrechecks({ region: regionName, projectId: pid, plan = {}, epsAcknowledged = false, scope = 'full' } = {}) {
       const rn = regionName || region;
       const items = [];
       let pj = pid || cachedProjectId;
@@ -603,7 +603,7 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
 
       // ⑦ 规格可售：ListFlavorSellPolicies 仅适用于竞价计费规格策略，postPaid/prePaid 不支持，
       // 因此该通道下可售性恒为 unknown，不得据此推断 pass 或售罄。
-      if (plan.ecs?.flavorId) {
+      if (scope !== 'quota' && plan.ecs?.flavorId) {
         const fs = flavorResult || await this.flavorSellable({ region: rn, projectId: pj, flavorId: plan.ecs.flavorId, sellMode: plan.ecs.sellMode || 'postPaid' });
         if (!fs.ok) items.push(asUnknown('flavor_sellable', 'GET /v1/{pid}/cloudservers/flavors', fs));
         else items.push(tri('flavor_sellable', 'GET /v1/{pid}/cloudservers/flavors', 'unknown', {
@@ -612,19 +612,19 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
             : (fs.sellabilityReason || `规格 ${plan.ecs.flavorId} 已在 ECS 规格目录中，但当前计费模式 ${plan.ecs.sellMode || 'postPaid'} 无法经由受支持的可售通道判定，可售性未知。`),
           advice: fs.flexusX ? '通过 aishell__lookup_specs 或 Flexus 商品目录核验可购性；核实前保持部署阻断' : '通过该规格所属产品线的官方目录或销售接口核实可购性；核实前保持部署阻断'
         }, { summary: { flavor: plan.ecs.flavorId, exists: fs.exists, available: null, sellModeUnsupported: !!fs.sellModeUnsupported, flexusX: !!fs.flexusX, azScoped: false } }));
-      } else {
+      } else if (scope !== 'quota') {
         items.push(tri('flavor_sellable', 'GET /v1/{pid}/cloudservers/flavor-sell-policies', 'unknown', { reason: '未提供规格（flavorId），无法核对可售性' }));
       }
 
       // ⑧ 镜像可用
-      if (plan.ecs?.imageName || plan.ecs?.imageId) {
+      if (scope !== 'quota' && (plan.ecs?.imageName || plan.ecs?.imageId)) {
         const iu = await this.imageUsable({ region: rn, imageName: plan.ecs.imageName, imageId: plan.ecs.imageId });
         if (!iu.ok) items.push(asUnknown('image_usable', 'GET /v2/cloudimages', iu));
         else items.push(tri('image_usable', 'GET /v2/cloudimages', iu.found ? 'pass' : 'fail', iu.found ? {} : {
           reason: `镜像 ${plan.ecs.imageName || plan.ecs.imageId} 不存在或非 active`,
           advice: '确认镜像名称或改用固定镜像 ID'
         }, { summary: iu.image || { candidates: iu.candidates } }));
-      } else {
+      } else if (scope !== 'quota') {
         items.push(tri('image_usable', 'GET /v2/cloudimages', 'unknown', { reason: '未提供镜像（imageName/imageId），无法核对可用性' }));
       }
 
@@ -646,6 +646,12 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
         }
       } else {
         items.push(tri('eip_bandwidth_limit', 'GET /v3/{pid}/eip/eip-bandwidth-limits', 'unknown', { reason: '未提供带宽大小，无法核对档位' }));
+      }
+
+      if (scope === 'quota') {
+        const allKnown = items.every((x) => x.status !== 'unknown');
+        const allPass = allKnown && items.every((x) => x.status === 'pass');
+        return { items, allKnown, allPass, scope, region: rn, projectId: pj || null, projectResolutionError };
       }
 
       // ⑩ 名称冲突（未提供名称 → unknown，不猜）

@@ -115,8 +115,9 @@ export async function readHostDeploymentEvidence({ deploymentsRoot, session, rel
     const epsDeclarationOnly = (currentPrechecks?.items || []).some((x) => x?.item === 'eps_scope' && x?.status === 'pass' && String(x?.api || '').includes('(declared)'));
     const epsVerified = (currentPrechecks?.items || []).some((x) => x?.item === 'eps_scope' && x?.status === 'pass' && !String(x?.api || '').includes('(declared)'));
     if (epsDeclarationOnly) warnings.push('EPS 项仅记录为客户接受账号默认项目的声明，未核验项目 ID、权限或资源归属。');
-    if (currentPrechecks && pcUnknown.length) warnings.push(`存在 ${pcUnknown.length} 项未知预检（${pcUnknown.join('、')}），未知即禁止部署。`);
-    if (currentPrechecks && pcFailed.length) warnings.push(`存在 ${pcFailed.length} 项未通过预检（${pcFailed.join('、')}）。`);
+    const quotaScope = currentPrechecks?.scope === 'quota';
+    if (currentPrechecks && pcUnknown.length) warnings.push(`存在 ${pcUnknown.length} 项未知${quotaScope ? '资源配额检查' : '预检'}（${pcUnknown.join('、')}），未知即禁止部署。`);
+    if (currentPrechecks && pcFailed.length) warnings.push(`存在 ${pcFailed.length} 项未通过${quotaScope ? '资源配额检查' : '预检'}（${pcFailed.join('、')}）。`);
 
     const pricedAt = typeof cost?.priced_at === 'string' ? cost.priced_at : null;
     const total = amount(cost?.total_monthly);
@@ -182,6 +183,8 @@ export async function readHostDeploymentEvidence({ deploymentsRoot, session, rel
         diskCoverage
       } : null,
       prechecks: currentPrechecks ? {
+        scope: currentPrechecks.scope || 'full',
+        items: currentPrechecks.items || [],
         checkedAt: currentPrechecks.checked_at || null,
         allKnown: currentPrechecks.all_known !== false,
         allPass: currentPrechecks.all_pass === true,
