@@ -19,7 +19,7 @@ const { values } = parseArgs({ options: {
 if (values.managed && values['template-url']) throw new Error('请选择受管资产或 OBS 地址中的一种。');
 const template = await readFile(path.join(project, 'candidates/hermes-agent-formal/deploying-hermes-agent_v1_candidate.tf'));
 const draft = JSON.parse(await readFile(path.join(project, 'candidates/hermes-agent-formal/catalog-draft.json'), 'utf8'));
-draft.skill = (await readFile(path.join(project, 'dsh-plugin/assets/solutions/hermes-agent/hermes-agent-solution-practice/SKILL.md'), 'utf8'))
+draft.skill = (await readFile(path.join(project, 'candidates/hermes-agent-formal/SKILL.md'), 'utf8'))
   .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
 draft.checksum = createHash('sha256').update(template).digest('hex');
 if (values['template-url']) draft.templateUrl = values['template-url'];

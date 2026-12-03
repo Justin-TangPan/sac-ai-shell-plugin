@@ -5,6 +5,7 @@ import { parseTemplate } from '../catalog.js';
 
 const candidateTf = new URL('../../candidates/hermes-agent-formal/deploying-hermes-agent_v1_candidate.tf', import.meta.url);
 const catalogDraft = new URL('../../candidates/hermes-agent-formal/catalog-draft.json', import.meta.url);
+const candidateSkill = new URL('../../candidates/hermes-agent-formal/SKILL.md', import.meta.url);
 
 test('candidate Hermes template exposes a sensitive admin_password secret and ECS admin_pass', async () => {
   const [tf, draft] = await Promise.all([readFile(candidateTf), readFile(catalogDraft, 'utf8')]);
@@ -27,4 +28,11 @@ test('candidate Hermes template exposes a sensitive admin_password secret and EC
   assert.equal(parsed.schema.admin_password.maxLength, 26);
   assert.equal(parsed.schema.admin_password.label, '实例登录密码');
   assert.equal(parsed.plan.requiredVariables.includes('admin_password'), true);
+});
+
+test('candidate guidance uses password login without legacy keypair instructions', async () => {
+  const skill = await readFile(candidateSkill, 'utf8');
+  assert.match(skill, /admin_password/);
+  assert.match(skill, /admin_pass/);
+  assert.doesNotMatch(skill, /keypair_name|密钥对|私钥/);
 });
