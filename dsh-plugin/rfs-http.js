@@ -3,6 +3,7 @@ import {
   buildRfsCreateExecutionPlanRequest,
   buildRfsCreateStackRequest,
   buildRfsDeleteStackRequest,
+  buildRfsGetExecutionPlanMetadataRequest,
   buildRfsGetStackMetadataRequest,
   buildRfsListStackEventsRequest,
   buildRfsListStackResourcesRequest,
@@ -11,6 +12,7 @@ import {
   rfsCreateExecutionPlanUrl,
   rfsCreateStackUrl,
   rfsDeleteStackUrl,
+  rfsGetExecutionPlanMetadataUrl,
   rfsGetStackMetadataUrl,
   rfsListStackEventsUrl,
   rfsListStackResourcesUrl,
@@ -23,6 +25,7 @@ const successStatuses = {
   createExecutionPlan: [202],
   applyExecutionPlan: [202],
   getStackMetadata: [200],
+  getExecutionPlanMetadata: [200],
   listStackEvents: [200],
   listStackResources: [200],
   listStackOutputs: [200],
@@ -76,6 +79,13 @@ export function createRfsHttpClient({ endpoint, projectId, transport = globalThi
     },
     async getStackMetadata({ stackName, stackId, clientRequestId } = {}) {
       return invoke('getStackMetadata', withRfsQuery(rfsGetStackMetadataUrl(endpoint, projectId, stackName), { stackId }), buildRfsGetStackMetadataRequest({ clientRequestId }));
+    },
+    async getExecutionPlanMetadata({ stackName, executionPlanName, stackId, executionPlanId, clientRequestId } = {}) {
+      return invoke(
+        'getExecutionPlanMetadata',
+        withRfsQuery(rfsGetExecutionPlanMetadataUrl(endpoint, projectId, stackName, executionPlanName), { stackId, executionPlanId }),
+        buildRfsGetExecutionPlanMetadataRequest({ clientRequestId })
+      );
     },
     async listStackEvents({ stackName, stackId, deploymentId, marker, limit, filter, field, clientRequestId } = {}) {
       return invoke('listStackEvents', withRfsQuery(rfsListStackEventsUrl(endpoint, projectId, stackName), { stackId, deploymentId, marker, limit }), buildRfsListStackEventsRequest({ clientRequestId, filter, field }));

@@ -68,11 +68,20 @@ test('RFS HTTP client reads stack metadata, events, resources and outputs', asyn
   assert.equal((await client.listStackEvents({ stackName: 'demo-stack', deploymentId: 'deployment-1', clientRequestId: 'request-id-5' })).ok, true);
   assert.equal((await client.listStackResources({ stackName: 'demo-stack', stackId: 'stack-1', clientRequestId: 'request-id-6' })).ok, true);
   assert.equal((await client.listStackOutputs({ stackName: 'demo-stack', stackId: 'stack-1', clientRequestId: 'request-id-7' })).ok, true);
+  assert.equal((await client.getExecutionPlanMetadata({
+    stackName: 'demo-stack',
+    executionPlanName: 'demo-plan',
+    stackId: 'stack-1',
+    executionPlanId: 'plan-1',
+    clientRequestId: 'request-id-8'
+  })).ok, true);
   assert.deepEqual(calls.map((call) => call.url), [
     `${endpoint}/v1/${projectId}/stacks/demo-stack/metadata?stack_id=stack-1`,
     `${endpoint}/v1/${projectId}/stacks/demo-stack/events?deployment_id=deployment-1`,
     `${endpoint}/v1/${projectId}/stacks/demo-stack/resources?stack_id=stack-1`,
     `${endpoint}/v1/${projectId}/stacks/demo-stack/outputs?stack_id=stack-1`
+    ,
+    `${endpoint}/v1/${projectId}/stacks/demo-stack/execution-plans/demo-plan/metadata?stack_id=stack-1&execution_plan_id=plan-1`
   ]);
 });
 

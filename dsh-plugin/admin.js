@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createCatalog, defaultCatalogDir } from './catalog.js';
+import { runIsolatedDraftTest, verifyIsolatedTestAttestation } from './isolated-test.js';
 
 const port = Number(process.env.SAC_ADMIN_PORT || 6001);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('SAC_ADMIN_PORT 须为 0–65535 的整数。');
@@ -9,7 +10,10 @@ const workbenchWebOrigin = parseWorkbenchWebOrigin(process.env.SAC_WORKBENCH_WEB
 const adminUsername = process.env.SAC_ADMIN_USERNAME || 'admin';
 const adminPassword = process.env.SAC_ADMIN_PASSWORD || '1234';
 const adminPasswordDigest = createHash('sha256').update(`${adminUsername}:${adminPassword}`).digest();
-const catalog = createCatalog({ dir: process.env.SAC_CATALOG_DIR || defaultCatalogDir() });
+const catalog = createCatalog({
+  dir: process.env.SAC_CATALOG_DIR || defaultCatalogDir(),
+  verifyTestAttestation: verifyIsolatedTestAttestation((draft) => catalog.validate(draft))
+});
 const page = await readFile(new URL('./admin.html', import.meta.url));
 const digest = (value) => createHash('sha256').update(value).digest();
 
@@ -150,7 +154,16 @@ const server = createServer(async (request, response) => {
       case '/api/record-test': {
         const body = await jsonBody(request);
         requireId(body);
-        return json(501, { error: '隔离测试执行器未接入；不能手工登记测试通过。' });
+        const snapshot = await catalog.previewDraft(body.id);
+        if (Number.isInteger(body.revision) && body.revision !== snapshot.revision) {
+          return json(400, { error: '测试执行与当前草稿 revision 不一致。' });
+        }
+        const attestation = await runIsolatedDraftTest({ preview: snapshot, validate: catalog.validate });
+        const row = await catalog.recordTest(body.id, {
+          revision: snapshot.revision,
+          attestation
+        }, actor.operatorId);
+        return json(200, { ...row, isolatedTest: attestation });
       }
       default: return json(404, { error: '操作不存在。' });
     }

@@ -28,6 +28,10 @@ export function rfsListStackOutputsUrl(endpoint, projectId, stackName) {
   return `${endpoint}/${RFS_API_VERSION}/${projectId}/stacks/${encodeURIComponent(stackName)}/outputs`;
 }
 
+export function rfsGetExecutionPlanMetadataUrl(endpoint, projectId, stackName, executionPlanName) {
+  return `${endpoint}/${RFS_API_VERSION}/${projectId}/stacks/${encodeURIComponent(stackName)}/execution-plans/${encodeURIComponent(executionPlanName)}/metadata`;
+}
+
 export function rfsDeleteStackUrl(endpoint, projectId, stackName) {
   return `${endpoint}/${RFS_API_VERSION}/${projectId}/stacks/${encodeURIComponent(stackName)}`;
 }
@@ -35,6 +39,7 @@ export function rfsDeleteStackUrl(endpoint, projectId, stackName) {
 export function withRfsQuery(url, query = {}) {
   const params = new URLSearchParams();
   if (query.stackId !== undefined) params.set('stack_id', query.stackId);
+  if (query.executionPlanId !== undefined) params.set('execution_plan_id', query.executionPlanId);
   if (query.deploymentId !== undefined) params.set('deployment_id', query.deploymentId);
   if (query.marker !== undefined) params.set('marker', query.marker);
   if (query.limit !== undefined) params.set('limit', String(query.limit));
@@ -52,7 +57,7 @@ export function buildRfsCreateStackRequest({ stackName, templateBody, varsStruct
   return {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
       ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
     },
     body
@@ -66,7 +71,7 @@ export function buildRfsCreateExecutionPlanRequest({ executionPlanName, template
   return {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
       ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
     },
     body
@@ -80,7 +85,7 @@ export function buildRfsApplyExecutionPlanRequest({ stackId, executionPlanId, cl
   return {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
       ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
     },
     body
@@ -91,7 +96,17 @@ export function buildRfsGetStackMetadataRequest({ clientRequestId }) {
   return {
     method: 'GET',
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
+      ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
+    }
+  };
+}
+
+export function buildRfsGetExecutionPlanMetadataRequest({ clientRequestId }) {
+  return {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
       ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
     }
   };
@@ -99,7 +114,7 @@ export function buildRfsGetStackMetadataRequest({ clientRequestId }) {
 
 export function buildRfsListStackEventsRequest({ clientRequestId, filter, field }) {
   const headers = {
-    'Content-Type': 'application/json',
+    'Content-Type': 'application/json; charset=utf-8',
     ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
   };
   const request = { method: 'GET', headers };
@@ -112,7 +127,7 @@ export function buildRfsListStackResourcesRequest({ clientRequestId }) {
   return {
     method: 'GET',
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
       ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
     }
   };
@@ -122,7 +137,7 @@ export function buildRfsListStackOutputsRequest({ clientRequestId }) {
   return {
     method: 'GET',
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
       ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
     }
   };
@@ -132,7 +147,7 @@ export function buildRfsDeleteStackRequest({ stackId, clientRequestId }) {
   const request = {
     method: 'DELETE',
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
       ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
     }
   };

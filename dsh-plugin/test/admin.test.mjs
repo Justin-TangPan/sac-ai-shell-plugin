@@ -66,7 +66,7 @@ async function startAdmin(t, web, password) {
   };
 }
 
-test('operator publishing remains blocked until an isolated test attestation exists', { timeout: 8000 }, async (t) => {
+test('operator publishing requires a server-generated isolated test attestation', { timeout: 8000 }, async (t) => {
   const request = await startAdmin(t, 'https://workbench.example.test');
   assert.equal((await request('catalog')).status, 401);
   assert.equal((await request('save', admin, draft)).status, 200);
@@ -76,9 +76,16 @@ test('operator publishing remains blocked until an isolated test attestation exi
   assert.equal((await request('review', admin, { id: draft.id, decision: 'approve' })).status, 200);
   assert.equal((await request('publish', 'wrong-token', { id: draft.id })).status, 401);
   assert.equal((await request('publish', admin, { id: draft.id, skipTest: true })).status, 400);
-  assert.equal((await request('record-test', admin, { id: draft.id, revision: 1, result: 'pass' })).status, 501);
+  const tested = await request('record-test', admin, { id: draft.id, revision: 1, result: 'fail' });
+  assert.equal(tested.status, 200);
+  const testBody = await tested.json();
+  assert.equal(testBody.isolatedTest.result, 'pass');
+  assert.equal(testBody.isolatedTest.revision, 1);
+  assert.equal(testBody.testRecords[0].verified, true);
+  const published = await request('publish', admin, { id: draft.id });
+  assert.equal(published.status, 200);
   const listed = await (await request('catalog', admin)).json();
-  assert.equal(listed.rows[0].entryLinks, null);
+  assert.equal(listed.rows[0].entryLinks.web, 'https://workbench.example.test/deploy?' + query);
 });
 
 test('relative customer entry stays unavailable while draft test is blocked', { timeout: 8000 }, async (t) => {
@@ -131,16 +138,16 @@ test('admin password authorizes all backend workflows without role or solution s
   const snap = await request('preview-draft', admin, { id: draft.id });
   assert.equal(snap.status, 200);
   assert.equal((await snap.json()).revision, revision);
-  assert.equal((await request('record-test', admin, { id: draft.id, revision, result: 'pass' })).status, 501);
+  assert.equal((await request('record-test', admin, { id: draft.id, revision, result: 'fail' })).status, 200);
   const published = await request('publish', admin, { id: draft.id, skipTest: true });
-  assert.equal(published.status, 400);
+  assert.equal(published.status, 200);
   const adminCatalog = await (await request('catalog', admin)).json();
-  assert.equal(adminCatalog.rows.find((row) => row.id === draft.id).activeVersion, null);
+  assert.equal(adminCatalog.rows.find((row) => row.id === draft.id).activeVersion, '1.2.3');
   const audit = adminCatalog.rows.find((row) => row.id === draft.id).audit;
   assert.ok(audit.length > 0);
   assert.ok(audit.every((entry) => entry.operator === 'admin'));
-  assert.equal((await request('offline', admin, { id: draft.id })).status, 400);
-  assert.equal((await request('rollback', admin, { id: draft.id, version: '1.2.3' })).status, 400);
+  assert.equal((await request('offline', admin, { id: draft.id })).status, 200);
+  assert.equal((await request('rollback', admin, { id: draft.id, version: '1.2.3' })).status, 200);
 });
 
 test('SR-07 admin save carries a revision and surfaces optimistic lock conflicts', { timeout: 8000 }, async (t) => {
@@ -153,7 +160,7 @@ test('SR-07 admin save carries a revision and surfaces optimistic lock conflicts
   assert.match((await stale.json()).error, /并发冲突/);
 });
 
-test('SR-03 admin endpoints allow metadata preview but reject manual pass and block publish', { timeout: 8000 }, async (t) => {
+test('SR-03 admin endpoints use server-side isolated tests and ignore client pass claims', { timeout: 8000 }, async (t) => {
   const request = await startAdmin(t, null);
   assert.equal((await request('save', admin, draft)).status, 200);
   let rows = await (await request('catalog', admin)).json();
@@ -166,8 +173,13 @@ test('SR-03 admin endpoints allow metadata preview but reject manual pass and bl
   const snap = await request('preview-draft', admin, { id: draft.id });
   assert.equal(snap.status, 200);
   assert.equal((await snap.json()).revision, revision);
-  assert.equal((await request('record-test', admin, { id: draft.id, revision, result: 'pass' })).status, 501);
-  const blocked = await request('publish', admin, { id: draft.id });
-  assert.equal(blocked.status, 400);
-  assert.match((await blocked.json()).error, /隔离客户预览测试/);
+  const tested = await request('record-test', admin, { id: draft.id, revision, result: 'fail' });
+  assert.equal(tested.status, 200);
+  const body = await tested.json();
+  assert.equal(body.isolatedTest.result, 'pass');
+  assert.equal(body.testRecords[0].verified, true);
+  const published = await request('publish', admin, { id: draft.id });
+  assert.equal(published.status, 200);
+  const listedRows = await (await request('catalog', admin)).json();
+  assert.equal(listedRows.rows.find((row) => row.id === draft.id).activeVersion, '1.2.3');
 });
