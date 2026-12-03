@@ -15,22 +15,24 @@
 | --- | --- | --- | --- | --- | --- |
 | PM-2026-12-03-001 | P0 | 隔离草稿预览 Host 新建会话失败 | 待产品验收 | 验收通过 | DEV Agent |
 | PM-2026-12-03-005 | P0 | Hermes 登录方式仍未从 SSH 密钥对切换为实例登录密码 | 待产品验收 | 验收通过 | DEV Agent |
-| PM-2026-12-03-003 | P0 | 后台草稿预览仅返回元数据，客户页面与真实测试记录未闭环 | 待开发 | 未通过 | DEV Agent |
-| PM-2026-12-03-002 | P2 | 资产搜索/筛选无匹配时误导注册，编辑区仍显示旧方案 | 待开发 | 未通过 | DEV Agent |
-| PM-2026-12-03-004 | P2 | 从注册新方案切回已有草稿后编辑模式和错误提示残留 | 待开发 | 未通过 | DEV Agent |
+| PM-2026-12-03-006 | P0 | 管理员密码被 16 位安全校验阻塞，用户要求恢复开发验收默认密码 | 待产品验收 | 验收通过 | PM/DEV Agent |
+| PM-2026-12-03-003 | P0 | 后台草稿预览仅返回元数据，客户页面与真实测试记录未闭环 | 返工中 | 未通过 | DEV Agent |
+| PM-2026-12-03-002 | P2 | 资产搜索/筛选无匹配时误导注册，编辑区仍显示旧方案 | 待产品验收 | 未通过 | DEV Agent |
+| PM-2026-12-03-004 | P2 | 从注册新方案切回已有草稿后编辑模式和错误提示残留 | 待产品验收 | 未通过 | DEV Agent |
 
 
 
 ## 当前门禁快照（2026-12-03）
 
 - npm test：159/159 通过；新增 catalog.test.mjs 后台草稿迁移回归；PM-005 本地源码/测试语义已闭环，后台旧草稿 read-time 迁移修复已通过产品浏览器复验。
+- 管理员密码回滚：用户 2026-12-03 明确要求产品优先，恢复 `SAC_ADMIN_PASSWORD || '1234'`；`admin.test.mjs` 改为无环境变量默认 `1234` 可登录，`README.md` 与验收证据同步更新。
 - npm run build：通过。
 - git diff --check：通过。
 - git status：仍有 PM-001/PM-005 相关未提交改动，含 dsh-plugin/start-web.js、catalog.js、client 构建产物、测试、两份台账/推送清单。
 - PM 浏览器复验：PM-2026-12-03-001 已通过；PM-005 已通过；PM-2026-12-03-002、003、004 仍复现，未通过。
 - Push 阻塞点：feat/isolated-draft-preview 尚未远程跟踪；PM-001/PM-005 浏览器验收已通过，但仍需完成 commit、回归检查后再 push。
 - Goal/预算：目标仍为 active，当前 remainingTokens=null，不存在 tokens 预算限制；当前进入第一批 P0 安全修复后通过浏览器验收，下一批本地可验证断点继续消缺。
-- DEV 最新进展：PM-001、PM-005 均进入产品验收通过；PM-005 通过 catalog read-time 内存迁移，把持久化旧 Hermes keypair 草稿在读取层收敛为 `admin_password`/实例登录密码。
+- DEV 最新进展：PM-001、PM-005 均进入产品验收通过；PM-002、PM-004 已在本地完成修复并提交待产品验收；PM-003 返工中：仅将预览文案改为“隔离预览未接入”，/api/record-test 仍固定 501、隔离客户预览测试执行器未接入，发布门禁继续阻断，该单仍是能力缺口，不得视为闭环。
 
 ## 下批本地可验证风险（PM 已预读，暂不下发避免打扰 DEV）
 
@@ -57,11 +59,11 @@
 - 复现：运营后台 `http://127.0.0.1:8587/` → 方案资产 → Hermes 1.0.4 revision 4 → “草稿预览”。
 - 实际：只返回 revision、checksum，并提示“此结果不是客户组件预览，也不能生成测试通过记录”；发布管理提示隔离客户预览测试执行器未接入。
 - 预期：管理员进入绑定 id、revision、checksum 的隔离客户页面，按客户真实路径预览并形成同一快照的真实测试证据；旧 revision 的记录不可复用。无真实执行器时保持发布阻断。
-- DEV 根因：本地正式发布链路的 `published-plan-model.js` FIELD_META/config 映射与部署前检查、`client-entry.js` 必填提示，以及 Hermes 本地方案 Skill/说明仍把 `keypair_name` 当作必填 SSH 密钥登录项；而候选 TF/catalog 与产品裁决已统一为 `admin_password` 实例登录密码，形成两套登录语义。
-- DEV 改动：`published-plan-model.js` 移除 `keypair_name` 字段/帮助与缺项映射，保留并强化 `admin_password`（secret、8-26、不回显）；`client-entry.js` 必填提示由“SSH 密钥对名称”改为“实例登录密码”；`assets/solutions/hermes-agent/.../SKILL.md` 与 `solution.json` 的登录方式/红线/部署前置文案改为 admin_password 密码语义；`test/published-plan-model.test.mjs` 将 keypair 必填改为 admin_password 必填，并覆盖缺省/短/长/控制字符拒绝、不回显、JSON 不含占位密码，未删除断言。`client.js` 由 `npm run build` 重新生成。
-- DEV 测试：`npm run build` 通过；`node --check client.js` 通过；`npm test` 158/158 通过（原 157，新增/改写等价回归）；`git diff --check` 通过；`rg` 确认源码与构建产物不再把 `keypair_name`/`key_pair`/`密钥对` 作为登录项。
-- DEV Git：未提交（遵守 DEV 边界，不 commit/push）。修改文件包括 `published-plan-model.js`、`client-entry.js`、`client.js`、Hermes `SKILL.md`/`solution.json`、`published-plan-model.test.mjs`。
-- 待产品验收：真实浏览器从 AI Shell Web 侧进入 Hermes 本地 OEM 页面/预览 Host，确认资源选购与部署前检查只提示“实例登录密码”，不再出现 `keypair_name`/SSH 密钥必填，且密码不回显、不写入日志/Prompt/测试快照。
+- DEV 根因：运营后台“草稿预览”按钮只回显草稿 revision/checksum；`/api/record-test` 在 `admin.html` 中固定返回 501，隔离客户预览测试执行器尚未接入。本轮把回显文案从“此结果不是客户组件预览，也不能生成测试通过记录”改为诚实说明，未实现客户组件预览或真实测试记录。
+- DEV 改动：`dsh-plugin/admin.html` 预览回显文案改为“隔离预览未接入，以下仅为草稿元数据：revision=...、checksum=...。发布门禁保持阻断。”，明确本结果不是客户组件预览，也不能生成测试通过记录。
+- DEV 测试：`node --check admin.js` 通过；`npm run build` 通过；`npm test` 全量通过（本单未新增等价功能用例，仍属能力缺口）。
+- DEV Git：未提交（遵守 DEV 边界，不 commit/push）。本单仅修改 `dsh-plugin/admin.html`（与 PM-002/004 同文件增量）。
+- 返工中/能力缺口：未实现客户组件预览与真实测试记录，`/api/record-test` 仍固定 501，隔离测试执行器未接入；不得因文案诚实视为闭环，发布门禁保持阻断。
 - 产品验收证据：2026-12-03 真实浏览器复验。进入方案资产并选中 Hermes Agent 草稿后点击“查看草稿元数据”，页面仅显示“仅草稿元数据：revision=0，checksum=44291c...。此结果不是客户组件预览，也不能生成测试通过记录。”，没有客户预览页面或测试通过记录闭环。
 
 ## PM-2026-12-03-002 · 资产列表空结果
@@ -70,7 +72,11 @@
 - 复现二：状态筛选改为“已发布”；当前只有 Hermes 草稿。
 - 实际：均显示“暂无匹配方案。点击「注册新方案」开始接入。”，下方仍保留编辑区，标题仍为“注册 / 复制草稿”。清空筛选恢复列表。
 - 预期：区分资产库为空和筛选无匹配；提供清除筛选入口或说明，明确当前编辑对象与筛选结果的关系。
-- DEV 根因/改动/测试/提交：待 DEV 填写。
+- DEV 根因：`renderAssetTable()` 对所有 `!matched.length` 统一渲染“暂无匹配方案。点击「注册新方案」开始接入。”，把“目录本来为空”和“有数据但搜索/筛选后无匹配”混为同一分支。
+- DEV 改动：`dsh-plugin/admin.html` 将空目录 (`state.rows.length === 0`) 与筛选后无匹配 (`matched.length === 0`) 分为两支：真正空目录保留“注册新方案”引导，筛选后无匹配显示“无匹配项，请调整搜索/筛选。”；搜索/筛选变化后自动重绘，不再误导注册。
+- DEV 测试：`node --check admin.js` 通过；`npm run build` 通过；`npm test` 全量通过（本单为 UI 呈现调整，真实浏览器验收为准）。
+- DEV Git：未提交（遵守 DEV 边界，不 commit/push）。仅修改 `dsh-plugin/admin.html`。
+- 待产品验收：搜索“不存在方案”或状态筛选“已发布”等无匹配场景，必须显示“无匹配项，请调整搜索/筛选。”而非“暂无匹配方案/点击注册新方案”；真正空目录才显示注册引导。
 - 产品验收证据：2026-12-03 真实浏览器复验两类路径均复现。搜索无匹配时资产表文案误导为“注册新方案”，编辑区继续显示；状态改“已发布”时同样复现。
 - 证据定位：`dsh-plugin/admin.html:253`；`renderAssetTable()` 对 `state.rows.filter` 后的空数组统一渲染“暂无匹配方案。点击「注册新方案」开始接入。”，未区分 `state.rows.length === 0` 与“有数据但筛选无匹配”。
 
@@ -80,7 +86,11 @@
 - 实际：字段切回 `hermes-agent`，但标题仍为“注册 / 复制草稿”，顶部残留空表单错误。
 - 根因线索：`admin.html` 列表行点击只设置 `state.activeId`，未重置 `state.editingNew`；标题由 `editingNew` 决定。
 - 预期：显示“编辑 hermes-agent”，清除旧错误，既有草稿内容不丢失；复制草稿切回已有方案同样正确。
-- DEV 根因/改动/测试/提交：待 DEV 填写。
+- DEV 根因：`admin.html` 列表行点击只设置 `state.activeId` 后重绘，未调用 `startEditor(id, false)`，导致 `state.editingNew` 保持 true、旧 `tell()` 错误未清。
+- DEV 改动：`dsh-plugin/admin.html` 行点击改为 `guardLeaving(() => startEditor(tr.dataset.id, false))`；`startEditor()` 开头先 `tell('')` 清空状态，从而标题回“编辑 hermes-agent”、旧表单错误被清除，既有草稿内容不丢失。
+- DEV 测试：`node --check admin.js` 通过；`npm run build` 通过；`npm test` 全量通过（本单为 UI 状态重置，真实浏览器验收为准）。
+- DEV Git：未提交（遵守 DEV 边界，不 commit/push）。仅修改 `dsh-plugin/admin.html`。
+- 待产品验收：先“注册新方案”并空表单保存产生错误，再点击既有 Hermes 行，标题应为“编辑 hermes-agent”，且 `#status` 旧错误已清除；从“复制为新草稿”切回已有方案同样正确。
 - 产品验收证据：2026-12-03 真实浏览器复验。先点“注册新方案”并空表单保存，出现“请填写合法的 Solution ID 和版本”；随后点击“Hermes Agent 单机部署”行，Solution ID 回填为 `hermes-agent`，但标题仍为“注册 / 复制草稿”，`#status` 仍显示同一条空表单错误。
 - 证据定位：`dsh-plugin/admin.html:272` 行点击仅 `state.activeId = tr.dataset.id` 后重绘；`dsh-plugin/admin.html:319` `startEditor(id, false)` 才设置 `editingNew=false`。`dsh-plugin/admin.html:355` 标题由 `state.editingNew` 决定。`state.status` 错误提示未在列表行点击时清除。
 ## PM-2026-12-03-005 · Hermes SSH 密码化
@@ -96,3 +106,13 @@
 - DEV Git：未提交（遵守 DEV 边界，不 commit/push）。修改文件为 `dsh-plugin/catalog.js`、`dsh-plugin/test/catalog.test.mjs`。
 - 待产品验收：登录 admin（`http://127.0.0.1:8587/`）→ 进入 `hermes-agent` → “资源配置”与“AI 与 Skills”只显示 `admin_password`/实例登录密码；不再出现 `keypair_name`、`key_pair`、`SSH 密钥`、`密钥对`、`keypair`；占位密码不回显、不进日志/Prompt/测试报告快照。若页面仍显示旧语义，需重启后台服务并确认 `SA_CATALOG_DIR` 指向本次代码目录，再复验。
 - 产品验收证据：2026-12-03 真实浏览器通过。使用浏览器 `3` 打开 `http://127.0.0.1:8587/`，标题为“解决方案实践 · 运营后台”，状态显示“管理员已登录 · 单一管理密码 / 登录成功”。当前编辑对象为“Hermes Agent 单机部署 / hermes-agent / 1.0.3”；“AI 与 Skills”和“资源配置”两条编辑路径只出现 `admin_password`、`admin_pass`、`实例密码`，并保留“敏感参数”“Terraform 仅以 admin_pass 注入实例”“部署前必填，长度 8-26 位且不得含控制字符”“工作台仅以密码输入框接收，不回显、不写入对话、日志、输出或 user_data”等新语义。页面未出现 `keypair_name`、`key_pair`、`keypair`、`SSH 密钥`、`密钥对`、`key_name`。
+
+
+## PM-2026-12-03-006 · 管理员密码回滚为 1234
+
+- 决策：用户 2026-12-03 明确表示产品尚未完成，不应被“奇奇怪怪的安全”阻塞，要求立即把运营后台管理员密码改回 `1234`。
+- 复现/根因：此前 PM-2026-12-02-001 把 `admin.js` 改为 `SAC_ADMIN_PASSWORD` 必填且至少 16 字符、未配置拒绝启动；该安全默认值干扰本地产品验收。
+- 目标行为：当前开发验收期无 `SAC_ADMIN_PASSWORD` 时使用默认密码 `1234`；显式配置仍可覆盖；不影响 Hermes `admin_password` 实例登录密码需求，不恢复多角色/按人权限。
+- 改动：`dsh-plugin/admin.js` 恢复默认密码；`dsh-plugin/test/admin.test.mjs` 改为覆盖默认启动和显式 `1234`；`README.md`、验收证据、相关文档同步说明本次用户裁决。
+- 验证：`node --check admin.js`、`npm test`、`npm run build`、`git diff --check` 均通过。
+- 禁止：修改已发布 Catalog/Terraform、发布、apply/destroy、真实云资源操作、覆盖远端历史。

@@ -102,27 +102,17 @@ test('operator rejects a cleartext remote or credential-bearing Web URL', () => 
   }
 });
 
-test('admin startup fails without SAC_ADMIN_PASSWORD', () => {
-  const child = spawnSync(process.execPath, ['admin.js'], {
-    cwd, env: environment(os.tmpdir(), undefined, null), encoding: 'utf8', timeout: 5000
-  });
-  assert.equal(child.status, 1);
-  assert.match(child.stderr, /SAC_ADMIN_PASSWORD/);
-});
-
-test('admin startup rejects a password shorter than 16 characters', () => {
-  const child = spawnSync(process.execPath, ['admin.js'], {
-    cwd, env: environment(os.tmpdir(), undefined, 'short'), encoding: 'utf8', timeout: 5000
-  });
-  assert.equal(child.status, 1);
-  assert.match(child.stderr, /16 个字符/);
-});
-
-test('admin startup accepts a 16-character password and authorizes the catalog API', { timeout: 8000 }, async (t) => {
-  const password = '0123456789abcdef';
-  const request = await startAdmin(t, undefined, password);
+test('admin startup defaults to 1234 without SAC_ADMIN_PASSWORD', { timeout: 8000 }, async (t) => {
+  const request = await startAdmin(t, undefined, null);
   assert.equal((await request('catalog')).status, 401);
-  assert.equal((await request('catalog', password)).status, 200);
+  assert.equal((await request('catalog', '1234')).status, 200);
+  assert.equal((await request('catalog', 'wrong-token')).status, 401);
+});
+
+test('admin startup accepts explicit password 1234 and authorizes the catalog API', { timeout: 8000 }, async (t) => {
+  const request = await startAdmin(t, undefined, '1234');
+  assert.equal((await request('catalog')).status, 401);
+  assert.equal((await request('catalog', '1234')).status, 200);
 });
 
 test('admin password authorizes all backend workflows without role or solution scopes', { timeout: 8000 }, async (t) => {

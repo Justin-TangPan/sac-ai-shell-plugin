@@ -250,7 +250,8 @@ function renderAssetTable() {
     return true;
   });
   const wrap = byId('asset-table');
-  if (!matched.length) { wrap.innerHTML = '<div class="empty">暂无匹配方案。点击「注册新方案」开始接入。</div>'; return; }
+  if (!state.rows.length) { wrap.innerHTML = '<div class="empty">暂无方案。点击「注册新方案」开始接入。</div>'; return; }
+  if (!matched.length) { wrap.innerHTML = '<div class="empty">无匹配项，请调整搜索/筛选。</div>'; return; }
   wrap.innerHTML = '<table><thead><tr><th>方案</th><th>负责人</th><th>草稿版本</th><th>线上版本</th><th>状态</th><th>更新时间</th><th></th></tr></thead><tbody>' +
     matched.map((r) => {
       const d = r.draft || {};
@@ -269,7 +270,7 @@ function renderAssetTable() {
   wrap.querySelectorAll('tr[data-id]').forEach((tr) => {
     tr.addEventListener('click', (e) => {
       if (e.target.closest('button')) return;
-      guardLeaving(() => { state.activeId = tr.dataset.id; renderAssetTable(); renderEditor(); });
+      guardLeaving(() => startEditor(tr.dataset.id, false));
     });
     tr.querySelector('[data-act="copy"]').addEventListener('click', () => guardLeaving(() => { state.activeId = tr.dataset.id; startEditor(tr.dataset.id, true); }));
     tr.querySelector('[data-act="versions"]').addEventListener('click', () => { state.activeId = tr.dataset.id; openVersions(tr.dataset.id); });
@@ -314,6 +315,7 @@ function buildControls() {
 }
 
 function startEditor(id, copy) {
+  tell('');
   if (copy) {
     state.activeId = null;
     state.editingNew = true;
@@ -397,7 +399,7 @@ function renderEditor() {
   byId('btn-preview').addEventListener('click', run(async () => {
     if (!row) throw new Error('请先保存草稿再预览。');
     const snap = await api('preview-draft', { id: row.id });
-    return '仅草稿元数据：revision=' + snap.revision + '，checksum=' + (snap.checksum || '缺失') + '。此结果不是客户组件预览，也不能生成测试通过记录。';
+    return '隔离预览未接入，以下仅为草稿元数据：revision=' + snap.revision + '，checksum=' + (snap.checksum || '缺失') + '。这不是客户组件预览，也不产生测试通过记录；发布门禁保持阻断。';
   }));
   byId('btn-submit').addEventListener('click', run(async () => {
     if (!row) throw new Error('请先保存草稿再提交审核。');
