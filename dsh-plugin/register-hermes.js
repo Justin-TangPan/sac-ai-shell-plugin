@@ -44,5 +44,5 @@ console.log(JSON.stringify({ id: row.id, version: row.draft.version,
   status: row.activeVersion === draft.version ? 'published' : 'draft', published: row.activeVersion === draft.version,
   checksum: row.draft.checksum, catalogDir: values['catalog-dir'],
   source: row.draft.templateUrl,
-  deliveryChecks: ['真实账号密钥对存在性须部署前验证', '应用初始化及就绪须在部署后实机验收'],
+  deliveryChecks: ['实例登录密码须符合模板约束且敏感值不回显', '应用初始化及就绪须在部署后实机验收'],
   commercialAcceptance: 'not-yet-verified' }, null, 2));

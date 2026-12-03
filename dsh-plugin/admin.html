@@ -102,8 +102,9 @@ code{background:#f2f4f7;padding:1px 6px;border-radius:5px}
   <label><span>管理员账号</span><input id="username" type="text" autocomplete="username"></label>
   <label><span>管理员密码</span><input id="password" type="password" autocomplete="current-password"></label>
   <div class="actions"><button class="primary" id="login" type="button">登录</button></div>
-  <p class="status" id="status" role="status"></p>
 </section>
+
+<p class="status" id="status" role="status" aria-live="polite"></p>
 
 <div id="app" hidden>
   <nav id="sidenav">
@@ -210,7 +211,7 @@ function renderShell() {
 function renderAssets() {
   byId('main').innerHTML = `
     <h1 class="page-title">方案资产</h1>
-    <p class="page-sub">注册、编辑、校验与预览方案资产。线上版本只读，通过新草稿迭代。</p>
+    <p class="page-sub">注册、编辑、校验方案资产，并查看草稿元数据。线上版本只读，通过新草稿迭代。</p>
     <div class="card">
       <div class="toolbar">
         <input id="q" placeholder="搜索名称或 Solution ID">
@@ -367,7 +368,7 @@ function renderEditor() {
     <div class="actions">
       <button id="btn-save">保存草稿</button>
       <button id="btn-validate">校验资产</button>
-      <button id="btn-preview">草稿预览</button>
+      <button id="btn-preview">查看草稿元数据</button>
       <button id="btn-submit" class="primary">提交审核</button>
     </div>
     <p class="hint">提交审核后到「发布管理」进行审核、上线、下线与版本回退。并发保存使用 revision 乐观锁。</p>
