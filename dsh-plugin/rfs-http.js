@@ -1,0 +1,93 @@
+import {
+  buildRfsApplyExecutionPlanRequest,
+  buildRfsCreateExecutionPlanRequest,
+  buildRfsCreateStackRequest,
+  buildRfsDeleteStackRequest,
+  buildRfsGetStackMetadataRequest,
+  buildRfsListStackEventsRequest,
+  buildRfsListStackResourcesRequest,
+  buildRfsListStackOutputsRequest,
+  rfsApplyExecutionPlanUrl,
+  rfsCreateExecutionPlanUrl,
+  rfsCreateStackUrl,
+  rfsDeleteStackUrl,
+  rfsGetStackMetadataUrl,
+  rfsListStackEventsUrl,
+  rfsListStackResourcesUrl,
+  rfsListStackOutputsUrl,
+  withRfsQuery
+} from './rfs-api.js';
+
+const successStatuses = {
+  createStack: [201],
+  createExecutionPlan: [202],
+  applyExecutionPlan: [202],
+  getStackMetadata: [200],
+  listStackEvents: [200],
+  listStackResources: [200],
+  listStackOutputs: [200],
+  deleteStack: [202]
+};
+
+export function createRfsHttpClient({ endpoint, projectId, transport = globalThis.fetch }) {
+  if (!endpoint || !projectId || typeof transport !== 'function') {
+    throw new Error('RFS HTTP client requires endpoint, projectId and a transport function.');
+  }
+
+  const invoke = async (operation, url, request) => {
+    let response;
+    try {
+      response = await transport(url, {
+        ...request,
+        body: request.body === undefined ? undefined : JSON.stringify(request.body)
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        error: {
+          code: 'RFS_TRANSPORT_ERROR',
+          message: error?.message || 'RFS 请求传输失败。'
+        }
+      };
+    }
+    if (!successStatuses[operation].includes(response.status)) {
+      return {
+        ok: false,
+        error: {
+          code: 'RFS_HTTP_ERROR',
+          message: `RFS ${operation} 请求失败，状态码 ${response.status}。`,
+          status: response.status,
+          body: response.json || null
+        }
+      };
+    }
+    return { ok: true, data: response.json || null };
+  };
+
+  return {
+    async createStack(options = {}) {
+      return invoke('createStack', rfsCreateStackUrl(endpoint, projectId), buildRfsCreateStackRequest(options));
+    },
+    async createExecutionPlan({ stackName, ...options } = {}) {
+      return invoke('createExecutionPlan', rfsCreateExecutionPlanUrl(endpoint, projectId, stackName), buildRfsCreateExecutionPlanRequest(options));
+    },
+    async applyExecutionPlan({ stackName, executionPlanName, ...options } = {}) {
+      return invoke('applyExecutionPlan', rfsApplyExecutionPlanUrl(endpoint, projectId, stackName, executionPlanName), buildRfsApplyExecutionPlanRequest(options));
+    },
+    async getStackMetadata({ stackName, stackId, clientRequestId } = {}) {
+      return invoke('getStackMetadata', withRfsQuery(rfsGetStackMetadataUrl(endpoint, projectId, stackName), { stackId }), buildRfsGetStackMetadataRequest({ clientRequestId }));
+    },
+    async listStackEvents({ stackName, stackId, deploymentId, marker, limit, filter, field, clientRequestId } = {}) {
+      return invoke('listStackEvents', withRfsQuery(rfsListStackEventsUrl(endpoint, projectId, stackName), { stackId, deploymentId, marker, limit }), buildRfsListStackEventsRequest({ clientRequestId, filter, field }));
+    },
+    async listStackResources({ stackName, stackId, marker, limit, clientRequestId } = {}) {
+      return invoke('listStackResources', withRfsQuery(rfsListStackResourcesUrl(endpoint, projectId, stackName), { stackId, marker, limit }), buildRfsListStackResourcesRequest({ clientRequestId }));
+    },
+    async listStackOutputs({ stackName, stackId, marker, limit, clientRequestId } = {}) {
+      return invoke('listStackOutputs', withRfsQuery(rfsListStackOutputsUrl(endpoint, projectId, stackName), { stackId, marker, limit }), buildRfsListStackOutputsRequest({ clientRequestId }));
+    },
+    async deleteStack({ stackName, stackId, clientRequestId } = {}) {
+      return invoke('deleteStack', withRfsQuery(rfsDeleteStackUrl(endpoint, projectId, stackName), { stackId }), buildRfsDeleteStackRequest({ stackId, clientRequestId }));
+    }
+  };
+}

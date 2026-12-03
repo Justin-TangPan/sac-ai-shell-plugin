@@ -15,6 +15,7 @@
     "./rfs-channel": "./rfs-channel.js",
     "./rfs-contract": "./rfs-contract.js",
     "./rfs-api": "./rfs-api.js",
+    "./rfs-http": "./rfs-http.js",
     "./design-tokens": "./design-tokens.js",
     "./my-solutions": "./my-solutions.js",
     "./permission-mode": "./permission-mode.js",
@@ -56,6 +57,7 @@
     "rfs-channel.js",
     "rfs-contract.js",
     "rfs-api.js",
+    "rfs-http.js",
     "web-entry.js",
     "start-web.js"
   ],

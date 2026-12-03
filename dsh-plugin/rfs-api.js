@@ -12,6 +12,36 @@ export function rfsApplyExecutionPlanUrl(endpoint, projectId, stackName, executi
   return `${endpoint}/${RFS_API_VERSION}/${projectId}/stacks/${encodeURIComponent(stackName)}/execution-plans/${encodeURIComponent(executionPlanName)}`;
 }
 
+export function rfsGetStackMetadataUrl(endpoint, projectId, stackName) {
+  return `${endpoint}/${RFS_API_VERSION}/${projectId}/stacks/${encodeURIComponent(stackName)}/metadata`;
+}
+
+export function rfsListStackEventsUrl(endpoint, projectId, stackName) {
+  return `${endpoint}/${RFS_API_VERSION}/${projectId}/stacks/${encodeURIComponent(stackName)}/events`;
+}
+
+export function rfsListStackResourcesUrl(endpoint, projectId, stackName) {
+  return `${endpoint}/${RFS_API_VERSION}/${projectId}/stacks/${encodeURIComponent(stackName)}/resources`;
+}
+
+export function rfsListStackOutputsUrl(endpoint, projectId, stackName) {
+  return `${endpoint}/${RFS_API_VERSION}/${projectId}/stacks/${encodeURIComponent(stackName)}/outputs`;
+}
+
+export function rfsDeleteStackUrl(endpoint, projectId, stackName) {
+  return `${endpoint}/${RFS_API_VERSION}/${projectId}/stacks/${encodeURIComponent(stackName)}`;
+}
+
+export function withRfsQuery(url, query = {}) {
+  const params = new URLSearchParams();
+  if (query.stackId !== undefined) params.set('stack_id', query.stackId);
+  if (query.deploymentId !== undefined) params.set('deployment_id', query.deploymentId);
+  if (query.marker !== undefined) params.set('marker', query.marker);
+  if (query.limit !== undefined) params.set('limit', String(query.limit));
+  const encoded = params.toString();
+  return encoded ? `${url}?${encoded}` : url;
+}
+
 export function buildRfsCreateStackRequest({ stackName, templateBody, varsStructure, agencies, description, enableDeletionProtection, clientRequestId }) {
   const body = { stack_name: stackName };
   if (templateBody !== undefined) body.template_body = templateBody;
@@ -55,4 +85,57 @@ export function buildRfsApplyExecutionPlanRequest({ stackId, executionPlanId, cl
     },
     body
   };
+}
+
+export function buildRfsGetStackMetadataRequest({ clientRequestId }) {
+  return {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
+    }
+  };
+}
+
+export function buildRfsListStackEventsRequest({ clientRequestId, filter, field }) {
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
+  };
+  const request = { method: 'GET', headers };
+  if (filter !== undefined) request.filter = filter;
+  if (field !== undefined) request.field = field;
+  return request;
+}
+
+export function buildRfsListStackResourcesRequest({ clientRequestId }) {
+  return {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
+    }
+  };
+}
+
+export function buildRfsListStackOutputsRequest({ clientRequestId }) {
+  return {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
+    }
+  };
+}
+
+export function buildRfsDeleteStackRequest({ stackId, clientRequestId }) {
+  const request = {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(clientRequestId ? { 'Client-Request-Id': clientRequestId } : {})
+    }
+  };
+  if (stackId !== undefined) request.stackId = stackId;
+  return request;
 }
