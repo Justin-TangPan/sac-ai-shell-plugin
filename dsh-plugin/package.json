@@ -12,6 +12,7 @@
     "./cloudapi": "./cloudapi.js",
     "./obs-store": "./obs-store.js",
     "./skills": "./skills.js",
+    "./rfs-channel": "./rfs-channel.js",
     "./design-tokens": "./design-tokens.js",
     "./my-solutions": "./my-solutions.js",
     "./permission-mode": "./permission-mode.js",
@@ -50,6 +51,7 @@
     "native-tools.js",
     "fixed-workflow.js",
     "parameter-schema.js",
+    "rfs-channel.js",
     "web-entry.js",
     "start-web.js"
   ],

@@ -250,6 +250,8 @@ export function createEngine(options = {}) {
     onEvent: options.onEvent || null,
     // 真实适配器（mode='real' 时必填；缺失或调用失败→明确报错，不回落 mock——红线：不得冒充真实结果）
     adapters: options.adapters || null,
+    // V1.2：RFS 受控执行通道。真实部署/卸载不得回落本地 Terraform 或通用 OpenAPI 写入。
+    deployChannel: options.deployChannel || null,
     // 固定发布方案只读预检通道；与 mock 动态方案隔离，不提供任何云写能力。
     publishedValidate: options.publishedValidate || null
   };
@@ -871,7 +873,10 @@ export function createEngine(options = {}) {
       // 真实模式守卫：引擎不做模拟部署——指引走 terraform 工具通道（Agent 编排 aishell__terraform plan→apply，自带成本/安全门）或接入 RFS API 适配器
       const adapters = realAdapters();
       if (c.release || adapters) {
-        return fail('REAL_DEPLOY_CHANNEL', '请在当前 AI 对话中通过原生 Terraform 部署：核对计划、完整报价和预检，通过宿主权限及审批后执行保存的计划。', viewOf(c));
+        if (!opts.deployChannel?.available) {
+          return fail('REAL_DEPLOY_CHANNEL', 'RFS 受控执行通道尚未接入平台桥，真实部署已阻断；不得改用 Terraform CLI 或通用 OpenAPI 写入。', viewOf(c));
+        }
+        return fail('RFS_APPROVAL_REQUIRED', 'RFS 受控通道已配置，但当前版本尚未接入真实 Apply 执行链路；等待平台桥提供完整审批接口。', viewOf(c));
       }
       // SR-12 授权绑定：consent 摘要必须与当前会话的报价/参数/版本一致，防止过期确认
       if (consent) {

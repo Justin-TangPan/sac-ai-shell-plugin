@@ -8,7 +8,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { createEngine } from './engine.js';
 import { loadSolutions } from './solutions.js';
 import { createTelemetry, CLIENT_EVENTS } from './telemetry.js';
@@ -24,6 +24,7 @@ import { createNativeReadTool } from './native-tools.js';
 import { registerDeployRoute } from './web-entry.js';
 import { fixedWorkflow } from './fixed-workflow.js';
 import { parameterValueAllowed } from './parameter-schema.js';
+import { createRfsDeploymentChannel } from './rfs-channel.js';
 
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url));
 const hostProfileDir = process.env.SAC_DSH_PROFILE_DIR
@@ -118,7 +119,7 @@ function buildPromptSection(engine, dshSessionId, terraformBinary) {
     '固定方案只能调整已发布模板允许的参数。禁止改写 Terraform、增删资源拓扑，也不得绕过方案预检、授权和部署通道。',
     '首次从方案链接进入时只展示方案介绍、当前配置、资源规划与下一步操作；仅用 overview 查看面板数据。用户提出询价、核验或部署需求后再准备 Terraform 工作区、安装依赖和执行计划。',
     terraformBinary ? 'Windows Host 已发现项目专用 Terraform 可执行文件。需要 Terraform 时先调用 aishell__terraform_install，并传入 terraform_path=' + JSON.stringify(terraformBinary) + '，避免重复下载。此路径只指向本项目已存在的 PE 文件，版本仍以原生工具的核验结果为准。' : '',
-    asset ? '固定方案 IaC 接续：先用 solution_workbench action=workspace 获取绑定该会话、版本和配置摘要的绝对工作区；依次调用 aishell__create_deployment 创建空工作区、solution_workbench action=prepare 写入已校验模板、aishell__terraform_install、aishell__terraform_init、aishell__validate_design、aishell__terraform_plan、aishell__price_resources。将 plan/报价/未计价项/设计告警完整展示给用户。只有 previewOnly=false、真实配额与权限已核验、用户明确同意该次变更和费用后，才可调用 aishell__terraform_apply。previewOnly=true 时绝不 apply。' : '',
+    asset ? '固定方案 V1.2 交付口径：先用 solution_workbench action=workspace 获取绑定该会话、版本和配置摘要的绝对工作区；依次调用 aishell__create_deployment 创建空工作区、solution_workbench action=prepare 写入已校验模板、aishell__terraform_install、aishell__terraform_init、aishell__validate_design、aishell__terraform_plan、aishell__price_resources。将 plan/报价/未计价项/设计告警完整展示给用户。真实执行只走平台批准的 RFS prepare/confirm/apply 通道；禁止 aishell__terraform_apply 或通用 OpenAPI 写入。previewOnly=true 时仅允许只读核验。' : '',
     session.instanceId ? '当前会话关联实例 ' + session.instanceId + '。请用 solution_instances action=get 确认实例来源与状态。' : '',
     asset ? '方案 ' + asset.name + '，' + (asset.draftPreview ? '未发布草稿隔离预览版本 ' : '发布版本 ') + asset.assetVersion + '，校验摘要 ' + asset.checksum + '。' : '当前为内置演示方案。',
     asset?.prompt ? '运营配置的方案说明（服从宿主权限与固定方案约束）：\n' + asset.prompt : '',
@@ -148,6 +149,7 @@ export function apply(ctx, config = {}) {
   const solutions = loadSolutions(cfg.assetsDir);
   const catalog = createCatalog({ dir: cfg.catalogDir });
   const telemetry = createTelemetry({ file: config.telemetry === true ? cfg.eventsFile : null });
+  const rfsChannel = createRfsDeploymentChannel(config.rfsBridge || null);
 
   // ============ 真实云适配层（TF-01/TF-02/R1/R6）：凭据经 credentials 服务注入，值不出 Host ============
   let credsRef = null;
@@ -270,6 +272,7 @@ export function apply(ctx, config = {}) {
     dataFile: cfg.dataFile, stepMs: cfg.stepMs, quoteTtlMin: cfg.quoteTtlMin, sessionLimit: cfg.sessionLimit,
     solutions,
     mode: cfg.mode,
+    deployChannel: rfsChannel,
     publishedValidate: (c, { sol }) => {
       const errors = [];
       for (const [key, field] of Object.entries(sol.schema || {})) {
@@ -320,35 +323,11 @@ export function apply(ctx, config = {}) {
       if (!session?.release) return undefined;
       const name = String(execution.name || '').replace(/^aishell__/, '').toLowerCase();
       if (name === 'openapi_request' && !['GET', 'HEAD'].includes(String(execution.arguments?.method || 'GET').toUpperCase())) {
-        return '固定方案资源变更必须使用原生 Terraform 计划和审批通道，不能通过 OpenAPI 写请求绕过。';
+        return '固定方案资源变更必须使用平台批准的 RFS 受控通道，不能通过 OpenAPI 写请求绕过。';
       }
-      if (!['terraform_apply', 'terraform_destroy'].includes(name)) return undefined;
-      const directory = path.resolve(path.dirname(cfg.dataFile), 'deployments', session.id, 'config-' + session.configVersion);
-      try {
-        if (fs.realpathSync(String(execution.arguments?.deployment || '')) !== fs.realpathSync(directory)) {
-          return '固定方案只能在当前会话及配置版本的已核验工作区执行。';
-        }
-        const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'solution-manifest.json'), 'utf8'));
-        if (manifest.sessionId !== session.id || manifest.solutionId !== session.release.id
-          || manifest.version !== session.release.version || manifest.configVersion !== session.configVersion
-          || manifest.checksum !== session.release.checksum || manifest.templateFiles?.length !== 1) {
-          return '固定方案执行清单与当前发布版本或配置不一致，请重新准备工作区。';
-        }
-        const templateFile = manifest.templateFiles[0];
-        if (path.basename(templateFile) !== templateFile) return '固定方案模板路径无效。';
-        const digest = (file) => createHash('sha256').update(fs.readFileSync(path.join(directory, file))).digest('hex');
-        const unexpected = fs.readdirSync(directory).some((file) =>
-          (file !== templateFile && /\.tf(?:\.json)?$/.test(file))
-          || (file !== 'solution.auto.tfvars.json' && /^(?:terraform\.tfvars(?:\.json)?|.+\.auto\.tfvars(?:\.json)?)$/.test(file)));
-        if (unexpected || digest(templateFile) !== manifest.checksum
-          || digest('solution.auto.tfvars.json') !== manifest.variablesChecksum) {
-          return '固定方案模板或参数已被修改，禁止执行；请重新 prepare、plan 和询价。';
-        }
-        if (name === 'terraform_apply') {
-          const errors = precheckGateErrors(session);
-          if (errors.length) return '固定方案真实预检尚未通过：' + errors.map((error) => error.message).join('；');
-        }
-      } catch { return '无法核验固定方案执行工作区，已阻止资源变更。'; }
+      if (['terraform_apply', 'terraform_destroy'].includes(name)) {
+        return 'V1.2 固定方案真实变更只允许 RFS 受控通道；Terraform CLI 写操作已禁用。';
+      }
       return undefined;
     }), 'ai-deploy-workbench: fixed solution execution guard');
   }
@@ -511,8 +490,8 @@ export function apply(ctx, config = {}) {
         return { ok: true, directory, solutionId: session.release.id, version: session.release.version,
           configVersion: session.configVersion, previewOnly: session.release.previewOnly === true,
           summary: session.release.previewOnly
-            ? '仅预览版本：可创建工作区、校验、plan 和询价；禁止 terraform_apply。'
-            : '固定工作区已定位。创建后先 prepare，再 init、设计校验、plan 和真实报价；apply 前必须展示并获得本次变更授权。' };
+            ? '仅预览版本：可创建工作区、校验、plan 和询价；禁止任何云写入。'
+            : '固定工作区已定位。创建后先 prepare，再 init、设计校验、plan 和真实报价；真实执行走 RFS 受控通道，禁止 Terraform CLI apply。' };
       }
       if (args.action === 'prepare') {
         const session = engine.deploymentSession(engine.boundSession(execution?.agent?.id));

@@ -13,10 +13,13 @@ test('panel workflows stay in the bound chat and preserve price and approval gat
   const quote = fixedWorkflow(bound, 'quote', 'chat-1');
   assert.equal(quote.payload.workflow.dshSessionId, 'chat-1');
   assert.match(quote.payload.workflow.prompt, /price_resources/);
-  assert.match(quote.payload.workflow.prompt, /不执行 apply/);
+  assert.match(quote.payload.workflow.prompt, /不执行任何云写入/);
   const deploy = fixedWorkflow(bound, 'deploy', 'chat-1');
   assert.match(deploy.payload.workflow.prompt, /不能替代/);
   assert.match(deploy.payload.workflow.prompt, /precheck\/validate/);
+  assert.match(deploy.payload.workflow.prompt, /RFS 受控通道/);
+  assert.match(deploy.payload.workflow.prompt, /RFS_CHANNEL_UNCONFIGURED/);
+  assert.doesNotMatch(deploy.payload.workflow.prompt, /使用原生 aishell__terraform_apply/);
   assert.equal(fixedWorkflow({ ...bound, release: { ...release, previewOnly: true } }, 'deploy', 'chat-1').error.code, 'PREVIEW_ONLY');
 });
 

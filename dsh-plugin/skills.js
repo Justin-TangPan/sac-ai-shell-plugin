@@ -191,7 +191,7 @@ ${RED_LINE}`
 4. 询价：\`solution_workbench action=quote\`；真实环境经 \`aishell__openapi_request\` 走 BSS 询价接口（POST /v2.0/orders/price）或引擎 BSS 适配器；模拟环境报价必须标注"引擎估算"。
 5. 配额/可售/归属预检（红线：未知即阻断，禁止估算或缓存顶替）：固定方案用 \`solution_workbench action=precheck\`（plan 传资源清单：ecs{count,flavorId,coresPer,ramGBPer,imageName,name,sellMode}、vpc/subnet/securityGroup{count,name,cidr,ruleCount}、eip{count,bandwidthSize,chargeMode}）。只有 HCL 未指定 EPS ID、当前发布参数通道未开放 EPS 配置，且客户明确接受 Terraform 实际默认值时才传 epsAcknowledged=true；声明不等于实际 EPS ID/权限核验。预检结果三态落 prechecks.json；随后 \`solution_workbench action=validate\` 刷新校验，PRECHECKS_REQUIRED/STALE/UNKNOWN/FAIL 均阻断部署。预检通道不可用的项如实标 unknown，不猜、不冒充。
 6. 余额与既有资源：\`aishell__list_existing_resources\` 取余额/代金券与既有资源清单（summary 先行再按服务钻取），评估复用与避让。
-7. IaC 通道报价：走 Terraform 部署时先 \`aishell__terraform_plan\` 保存计划，再 \`aishell__price_resources\` 按计划逐资源报价；无法定价的资源如实列为 UNPRICED 并说明原因。
+7. 报价通道：仅在只读计划核验中使用 \`aishell__terraform_plan\` 与 \`aishell__price_resources\`；无法定价的资源如实列为 UNPRICED 并说明原因。V1.2 起真实执行改走 RFS 受控通道，禁止把 Terraform CLI 当作部署引擎。
 8. 结果同步：逐项费用明细+合计、计费周期与用量项、配额结论同步客户，\`solution_panel action=update\` 刷新面板。
 9. 失效规则：参数一变旧报价即失效；报价过期同样必须重新询价后才可部署。
 10. 配额不足处理：禁止提交、保留配置、引导提交华为云工单并支持复检；不自动降配、不谎报"可用"。
@@ -289,7 +289,7 @@ ${RED_LINE}`
     whenToUse: '客户确认方案要求部署、询问部署进度/事件，或部署失败需要诊断与重试时。',
     content: `# solution-deploy：部署授权与执行（SK-05）
 
-职责：将固定发布版交给 AI Shell 原生 Terraform 工具链完成真实设计校验、执行计划与按计划询价；授权后由宿主审批闸门执行 apply，并将真实状态交还工作台。插件内模拟部署工具只服务历史模拟数据，不能执行真实云部署。
+职责：将固定发布版交给 RFS 受控通道完成真实计划、审批与执行；本地 Terraform 仅作为只读校验与询价依据。插件内模拟部署工具只服务历史模拟数据，不能执行真实云部署。
 
 ## 处理流程
 
@@ -299,8 +299,8 @@ ${RED_LINE}`
    - 校验结果必须检查结构化字段：\`summary.validation=skipped\`、\`verified=false\` 或仅有预检告警均不算 Terraform 校验通过。遇到 Provider 探测/路径误判时，不改模板、CLI 配置或 Host 文件；使用同一工作区已安装的 Terraform 执行只读 \`terraform validate -json\`（记录 exit code 和 diagnostics），必要时再运行普通 \`terraform validate\` 留取人类可读诊断。不能运行时将校验标为阻塞，禁止把 skipped 改写成通过。
 4. 报告计划中的每项 create/update/replace/destroy、安全组开放端口、设计告警、真实月度费用、未计价资源及原因。逐项核对 plan 资源和报价结果；结构化报价漏掉内嵌磁盘或返回空 \`unpriced\` 列表但文字指出有未计价项时，必须按未计价记录，不能把工具小计称为总价。计划与成本由宿主工具写入同一工作区，任何模板变化均需重做 plan 和报价。
 5. 当 \`previewOnly=true\` 时，只允许只读规划、询价与问题定位；禁止 apply。正式版本还须完成真实配额/IAM 检查、EPS 参数映射和用户对本次变更及费用的明确授权。
-6. 正式版在客户明确同意后调用 \`aishell__terraform_apply\`。保留 AI Shell 原生读写权限门禁、审批和 plan/cost/design/hash 检查，不在插件里直调 apply 或云写 API。
-7. apply 后调用 \`aishell__terraform_state\` 读取真实资源和 outputs；失败时读取真实任务/状态并保留现场，不以模拟 \`solution_deploy\` 重试。
+6. 正式版在客户明确同意后调用平台批准的 RFS prepare / confirm / apply 通道。禁止调用 \`aishell__terraform_apply\`、通用 OpenAPI 写入或本地 Terraform CLI 替代 RFS。
+7. apply 后读取 RFS Stack Events、Stack Resources 和 Outputs；失败时读取真实任务/状态并保留现场，不以模拟 \`solution_deploy\` 重试。
 8. 执行路径、实例索引、OBS 恢复和真实销毁尚未闭环时，不宣称工作台交付/卸载完成；如实给出宿主 Terraform 工作区路径和下一步。
 
 ## 输入输出规范
@@ -312,7 +312,7 @@ ${RED_LINE}`
 | confirm | boolean | 是 | submit：客户明确同意配置与费用后传 true |
 | sessionId | string | 否 | 目标会话；省略用最近活跃会话 |
 | repairKey | string | 条件 | retry/decline：修复授权卡 key |
-| deployment | string | 条件 | IaC 通道：部署工作区目录路径 |
+| deployment | string | 条件 | 只读计划核验工作区；真实执行走 RFS 受控通道 |
 
 ### 输出
 
@@ -345,7 +345,7 @@ ${RED_LINE}`
 
 ## 处理流程
 
-1. 取任务结果：\`solution_deploy action=status\`（IaC 通道用 \`aishell__terraform_state\` 读 outputs）确认任务成功并取得输出清单。
+1. 取任务结果：\`solution_deploy action=status\`，RFS 通道以 Stack Events、Stack Resources 与 Stack Outputs 为准确认任务成功并取得输出清单。
 2. 解析 outputs：按方案交付定义映射——哪些输出是访问地址、端口、初始化入口；地址取真实输出值，不改写不拼接。
 3. 实例登记核对：\`solution_instances action=get\`（id）查看实例 accessUrl 与状态；地址绑定当前实例，已卸载实例不提供地址。
 4. 健康检查：用 \`aishell__openapi_request\` 查关键资源真实状态（ECS 运行态、EIP 绑定、端口可达性等）；异常如实展示，不伪造"健康"。
@@ -400,7 +400,7 @@ ${RED_LINE}`
 2. 详情定位：\`solution_instances action=get\`（id）取实例详情——方案/版本、企业项目、区域、状态、资源数、部署时间、stack_id。
 3. 云上交叉核对：\`aishell__list_existing_resources\`（detail 模式按 region/service 钻取）比对索引与真实资源；差异标记"待核查"，不以旧 OBS 记录冒充实时状态。
 4. EPS 交叉查询：\`aishell__openapi_request\` 查企业项目核对归属与状态；不以企业项目数量代替方案数量，不能仅按项目名接管资源。
-5. 资源栈核对：IaC 通道用 \`aishell__terraform_state\` 读栈内资源与关系；RFS 栈经 openapi_request 查栈资源清单。
+5. 资源栈核对：RFS 实例以 Stack Resources / Stack Events / Stack Outputs 为准；本地 Terraform state 仅用于历史只读核验，不作为 V1.2 真实交付的事实来源。
 6. 同名消歧：多个实例同名或同方案时，列出实例 ID、企业项目、区域、部署时间让客户选择，不猜测。
 7. 面板唤醒：选定实例后 \`solution_panel action=open\`（或 restore）自动定位到该实例对应阶段页（use/ops）。
 8. 统计口径：实例总数、运行中、部署异常、已卸载——按有权访问实例去重；无记录显示空状态。
@@ -454,7 +454,7 @@ ${RED_LINE}`
 4. 诊断：先查真实状态与日志拿证据，再给结论与修复建议；关联部署事件时用 \`solution_deploy action=diagnose\`。
 5. 归属校验（写操作前置）：目标资源必须在本实例资源清单（owned）内；referenced 共享资源只读不动。
 6. 授权与执行：启停/重启/升配等写操作，先展示影响（可用性中断、新增费用）→ 客户明确同意 → 执行（confirm/agree 仅在同意后传入）；不支持未经确认的降配。
-7. IaC 管理的资源调整配置：\`aishell__terraform_plan\` 展示差异 → 同意 → \`aishell__terraform_apply\`；云侧被人工改动时先 \`aishell__terraform_refresh\` 再 plan。
+7. 配置变更：V1.2 真实资源调整走 RFS 受控计划/审批/执行；本地 Terraform 仅做只读差异预览，禁止 \`aishell__terraform_apply\` 作为生产执行路径。
 8. 费用查询：区分报价口径与账单口径；真实账单以华为云为准（\`aishell__openapi_request\` 查 BSS 账单接口）。
 9. 记录：运维结论与操作同步面板（\`solution_panel action=update\`），纳入实例运维记录。
 
@@ -503,11 +503,11 @@ ${RED_LINE}`
 
 1. 精确识别：\`solution_instances action=get\`（id）取得实例资源清单、stack_id、企业项目与状态；同名实例先消歧（见 solution-management）。
 2. 生成卸载计划：仅纳入本实例 owned 资源与所属栈；referenced 共享资源与企业项目本身默认不在清理范围。
-3. IaC 通道预览：\`aishell__terraform_state\` 取实例资源地址清单 → \`aishell__terraform_plan\`（destroy 预览，target 限定本实例资源）向客户逐资源展示将删除的对象。
+3. 卸载预览：从 RFS Stack Resources 与实例资源清单生成待删除清单，向客户逐资源展示将删除的对象；本地 Terraform state 仅作历史只读参考。
 4. 影响展示：数据是否丢失（磁盘/数据库）、地址失效、不可逆提示；建议客户先备份关键数据。
-5. 双重授权：\`solution_instances action=uninstall\`（agree 与 confirm 均需客户明确同意后传入）；IaC 通道执行 \`aishell__terraform_destroy\`（应用同一份已预览的销毁计划，target 与预览一致）。
+5. 双重授权：\`solution_instances action=uninstall\`（agree 与 confirm 均需客户明确同意后传入）；真实删除走平台批准的 RFS DeleteStack 通道，禁止 \`aishell__terraform_destroy\`。
 6. 执行与进度：跟踪实例状态直至已卸载；中断后恢复以实际状态为准，不重复执行（ALREADY_UNINSTALLED 如实转述）。
-7. 残留核查：卸载后用 \`aishell__list_existing_resources\`（按区域/服务钻取）与 \`aishell__terraform_state\` 核对资源是否释放；异常残留如实上报，不自动删除（引导工单或授权后处理）。
+7. 残留核查：卸载后用 \`aishell__list_existing_resources\`（按区域/服务钻取）与 RFS Stack Resources 核对资源是否释放；异常残留如实上报，不自动删除（引导工单或授权后处理）。
 8. 保留边界：公共 OBS 数据桶、其他实例、运维与操作历史一律不删；企业项目非空或被复用时不得清理，项目停用/清理属独立操作单独确认。
 9. 收尾：实例标记已卸载（不再提供访问地址），面板与统管列表同步（\`solution_panel action=update\`），历史记录保留。
 
@@ -520,7 +520,7 @@ ${RED_LINE}`
 | id | string | 是 | 目标实例 ID |
 | agree | boolean | 是 | 客户确认资源释放风险后传 true |
 | confirm | boolean | 是 | 客户二次确认后传 true |
-| target | array | 条件 | IaC 通道：本实例资源地址列表（与预览一致） |
+| target | array | 条件 | 待删除资源清单；真实执行走 RFS 受控通道 |
 
 ### 输出
 

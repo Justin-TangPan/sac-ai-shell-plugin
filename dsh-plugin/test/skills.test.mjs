@@ -30,13 +30,15 @@ test('content 引用的工具名 ⊆ 白名单（防拼错）', () => {
   }
 });
 
-test('真实 Terraform 闭环：校验跳过必须直接 validate；漏价不能报告为总价', () => {
+test('V1.2 真实交付走 RFS，本地 Terraform 只保留只读核验', () => {
   const deploy = WORKBENCH_SKILLS.find((s) => s.name === 'solution-deploy');
   assert.ok(deploy, 'solution-deploy skill 已注册');
-  assert.match(deploy.content, /summary\.validation=skipped/);
-  assert.match(deploy.content, /verified=false/);
-  assert.match(deploy.content, /terraform validate -json/);
-  assert.match(deploy.content, /不能把工具小计称为总价/);
+  assert.match(deploy.content, /RFS 受控通道/);
+  assert.match(deploy.content, /禁止调用 `aishell__terraform_apply`/);
+  assert.match(deploy.content, /Stack Events/);
+  assert.match(deploy.content, /Stack Resources/);
+  assert.match(deploy.content, /Stack Resources 和 Outputs/);
+  assert.doesNotMatch(deploy.content, /在客户明确同意后调用 `aishell__terraform_apply`/);
 });
 
 test('enterprise project guidance distinguishes HCL variables from catalog and Host parameter exposure', () => {
