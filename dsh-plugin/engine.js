@@ -375,7 +375,7 @@ export function createEngine(options = {}) {
     })) : null;
     return {
       mode: c.release ? 'published' : opts.mode,
-      solution: { id: sol.id, name: sol.name, templateId: sol.templateId, templateName: sol.templateName, assetVersion: sol.assetVersion || null, published: !!c.release, draftPreview: !!c.release?.draftPreview, previewOnly: !!sol.previewOnly, plan: c.release?.plan || null, summary: sol.summary, topology: sol.topology, description: sol.description || '', usage: sol.usage || '', presetPrompts: sol.presetPrompts || [], delivery: sol.delivery && typeof sol.delivery === 'object' ? sol.delivery : null },
+      solution: { id: sol.id, name: sol.name, templateId: sol.templateId, templateName: sol.templateName, assetVersion: sol.assetVersion || null, published: !!c.release, draftPreview: !!c.release?.draftPreview, previewOnly: !!sol.previewOnly, plan: c.release?.plan || null, summary: sol.summary, topology: sol.topology, description: sol.description || '', usage: sol.usage || '', presetPrompts: sol.presetPrompts || [], delivery: sol.delivery && typeof sol.delivery === 'object' ? sol.delivery : null, region: sol.region || null, regions: sol.regions || [] },
       design: (c.designId && db.designs.get(c.designId)) ? designView(db.designs.get(c.designId)) : null,
       conversation: { id: c.id, name: c.name, stage: c.stage, status: statusOf(c), createdAt: c.createdAt, updatedAt: c.updatedAt, archived: !!c.archived, deleted: !!c.deleted, draft: !!c.draft, redeployedFrom: c.redeployedFrom || null, solutionId: c.solutionId || opts.defaultSolutionId, dshSessionId: c.dshSessionId || null, configVersion: c.configVersion || 1 },
       config: redactConfig(sol.schema, c.config), configLocked: locked(c),

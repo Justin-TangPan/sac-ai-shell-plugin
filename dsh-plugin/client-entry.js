@@ -454,7 +454,10 @@ function buildCSS() {
         h('section', { className: 'aiwb2-card' },
           h('h3', null, model.name),
           h('p', null, model.description),
-          h('p', { className: 'aiwb2-note' }, '正式发布版本 ' + model.version + (model.previewOnly ? ' · 仅规划预览' : ''))),
+          h('p', { className: 'aiwb2-note' },
+            '正式发布版本 ' + model.version + (model.previewOnly ? ' · 仅规划预览' : '') +
+            (v.solution?.region ? ` · 当前区域 ${v.solution.region}` : '') +
+            (v.solution?.regions?.length ? ` · 可选区域 ${v.solution.regions.map((item) => item.region).join('、')}` : ''))),
         h('section', { className: 'aiwb2-card' },
           h('h3', null, '用户访问与应用关系'), flow,
           h('p', { className: 'aiwb2-note' }, 'Cloud Shell SSH 隧道访问；Hermes 应用及应用侧模型服务不是本模板创建的独立云资源。'),

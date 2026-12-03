@@ -145,6 +145,7 @@ const FIELDS = [
   { k:'description', label:'方案说明', group:'basic', long:true },
   { k:'templateUrl', label:'Terraform OBS HTTPS 地址', group:'arch', wide:true },
   { k:'checksum', label:'模板 SHA-256', group:'arch' },
+  { k:'regions', label:'区域资产（JSON 数组，每项含 region / templateUrl / checksum）', group:'arch', json:true, long:true },
   { k:'bom', label:'BOM 物料清单（JSON 数组）', group:'arch', json:true, long:true },
   { k:'epsVar', label:'企业项目变量名（仅规划且无变量填 none）', group:'arch' },
   { k:'output', label:'应用访问 Output（无地址填 none）', group:'arch' },
@@ -159,6 +160,7 @@ const FIELDS = [
 ];
 const JSON_DEFAULTS = {
   bom: [],
+  regions: [],
   delivery: { nodeMapping: [], stateMapping: {}, healthCheck: { enabled:false, type:'', urlTemplate:'' }, exceptionPolicy: {}, capability: { monitor:false, logs:false, resize:false, uninstall:false }, supportTicket: '' }
 };
 const DEFAULTS = { version:'1.0.0', epsVar:'enterprise_project_id', output:'app_url', visibility:'internal_test', bom:[], delivery: JSON_DEFAULTS.delivery };
@@ -426,6 +428,7 @@ function readDraft() {
   const currentRow = state.activeId ? rowOf(state.activeId) : null;
   out.parameterOptions = currentRow?.draft?.parameterOptions || {};
   out.bom = safeJson(controls.get('bom').value, []);
+  out.regions = safeJson(controls.get('regions').value, []);
   out.delivery = safeJson(controls.get('delivery').value, JSON_DEFAULTS.delivery);
   return out;
 }
