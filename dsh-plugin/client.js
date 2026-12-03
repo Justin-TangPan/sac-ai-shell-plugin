@@ -1490,7 +1490,7 @@ function buildCSS() {
               h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('workflow', { operation: 'quote' }) }, v.hostDeployment?.quote?.complete ? '重新获取真实报价' : '获取真实报价'),
               summary.missing.length ? h('span', { className: 'aiwb2-check-hint' }, `必填项未填：${summary.missing.join('、')}（部署前补填）`) : null),
             h('details', { className: 'aiwb2-check-details' }, h('summary', null, '查看检查证据与技术详情'),
-              h('p', null, 'Hermes Terraform 声明了 enterprise_project_id，默认值为 null；当前 catalog 参数白名单未开放此变量。官方 ListEnterpriseProject 接口的 AK/SK 调用需域级上下文 X-Domain-Id，当前 Host 原生预检桥未注入该请求头，因此无法确认实际 EPS ID、权限或资源归属。此复选框只记录客户接受默认项目作为交付方式，不计为 EPS 核验通过。'),
+              h('p', null, 'Hermes Terraform 声明了 enterprise_project_id，默认值为 null；当前 catalog 参数白名单未开放此变量。EPS 只读预检会在 AI Shell 认证返回域 ID 时透传 X-Domain-Id；是否取得项目清单、权限及资源归属，以本次实际检查证据为准。此复选框只记录客户接受默认项目作为交付方式，不计为 EPS 核验通过。'),
               h(HostDeploymentEvidence, { evidence: v.hostDeployment })));
         })() : null,
         v.solution.published ? null : !val.ok ? h('div', { className: 'aiwb2-warn' }, (val.errors?.[0]?.advice || '通过真实配额预检后才能部署。')) : null,
