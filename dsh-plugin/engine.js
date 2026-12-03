@@ -375,7 +375,7 @@ export function createEngine(options = {}) {
     })) : null;
     return {
       mode: c.release ? 'published' : opts.mode,
-      solution: { id: sol.id, name: sol.name, templateId: sol.templateId, templateName: sol.templateName, assetVersion: sol.assetVersion || null, published: !!c.release, previewOnly: !!sol.previewOnly, plan: c.release?.plan || null, summary: sol.summary, topology: sol.topology, description: sol.description || '', usage: sol.usage || '', presetPrompts: sol.presetPrompts || [], delivery: sol.delivery && typeof sol.delivery === 'object' ? sol.delivery : null },
+      solution: { id: sol.id, name: sol.name, templateId: sol.templateId, templateName: sol.templateName, assetVersion: sol.assetVersion || null, published: !!c.release, draftPreview: !!c.release?.draftPreview, previewOnly: !!sol.previewOnly, plan: c.release?.plan || null, summary: sol.summary, topology: sol.topology, description: sol.description || '', usage: sol.usage || '', presetPrompts: sol.presetPrompts || [], delivery: sol.delivery && typeof sol.delivery === 'object' ? sol.delivery : null },
       design: (c.designId && db.designs.get(c.designId)) ? designView(db.designs.get(c.designId)) : null,
       conversation: { id: c.id, name: c.name, stage: c.stage, status: statusOf(c), createdAt: c.createdAt, updatedAt: c.updatedAt, archived: !!c.archived, deleted: !!c.deleted, draft: !!c.draft, redeployedFrom: c.redeployedFrom || null, solutionId: c.solutionId || opts.defaultSolutionId, dshSessionId: c.dshSessionId || null, configVersion: c.configVersion || 1 },
       config: redactConfig(sol.schema, c.config), configLocked: locked(c),
@@ -618,7 +618,7 @@ export function createEngine(options = {}) {
       const list = [...db.conversations.values()].filter((x) => !x.deleted && !x.archived);
       return {
         ok: true, payload: {
-          summary: `工作台模式：${c.release ? (c.release.previewOnly ? '已发布只读预览' : '已发布固定方案（执行受 AI Shell 宿主审批）') : opts.mode === 'mock' ? '模拟环境（不创建真实资源）' : '真实'}；会话 ${list.length}/${opts.sessionLimit}。固定模板：${solOf(c).templateName}。当前阶段：${c.stage}；状态：${statusOf(c)}。`,
+          summary: `工作台模式：${c.release ? (c.release.draftPreview ? '未发布草稿隔离预览' : c.release.previewOnly ? '已发布只读预览' : '已发布固定方案（执行受 AI Shell 宿主审批）') : opts.mode === 'mock' ? '模拟环境（不创建真实资源）' : '真实'}；会话 ${list.length}/${opts.sessionLimit}。固定模板：${solOf(c).templateName}。当前阶段：${c.stage}；状态：${statusOf(c)}。`,
           schema: solOf(c).schema, defaults: solOf(c).defaults, presetPrompts: solOf(c).presetPrompts || [], rfsSteps: RFS_STEPS,
           counts: { sessions: list.length, limit: opts.sessionLimit, instances: db.instances.size },
           view: v, sessionId: c.id

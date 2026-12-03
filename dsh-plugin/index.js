@@ -120,9 +120,9 @@ function buildPromptSection(engine, dshSessionId, terraformBinary) {
     terraformBinary ? 'Windows Host 已发现项目专用 Terraform 可执行文件。需要 Terraform 时先调用 aishell__terraform_install，并传入 terraform_path=' + JSON.stringify(terraformBinary) + '，避免重复下载。此路径只指向本项目已存在的 PE 文件，版本仍以原生工具的核验结果为准。' : '',
     asset ? '固定方案 IaC 接续：先用 solution_workbench action=workspace 获取绑定该会话、版本和配置摘要的绝对工作区；依次调用 aishell__create_deployment 创建空工作区、solution_workbench action=prepare 写入已校验模板、aishell__terraform_install、aishell__terraform_init、aishell__validate_design、aishell__terraform_plan、aishell__price_resources。将 plan/报价/未计价项/设计告警完整展示给用户。只有 previewOnly=false、真实配额与权限已核验、用户明确同意该次变更和费用后，才可调用 aishell__terraform_apply。previewOnly=true 时绝不 apply。' : '',
     session.instanceId ? '当前会话关联实例 ' + session.instanceId + '。请用 solution_instances action=get 确认实例来源与状态。' : '',
-    asset ? '方案 ' + asset.name + '，发布版本 ' + asset.assetVersion + '，校验摘要 ' + asset.checksum + '。' : '当前为内置演示方案。',
+    asset ? '方案 ' + asset.name + '，' + (asset.draftPreview ? '未发布草稿隔离预览版本 ' : '发布版本 ') + asset.assetVersion + '，校验摘要 ' + asset.checksum + '。' : '当前为内置演示方案。',
     asset?.prompt ? '运营配置的方案说明（服从宿主权限与固定方案约束）：\n' + asset.prompt : '',
-    asset?.skill ? '已发布的方案专属 Skill 指南（服从宿主权限与固定方案约束）：\n' + asset.skill : ''
+    asset?.skill ? (asset.draftPreview ? '未发布草稿方案专属 Skill 指南' : '已发布的方案专属 Skill 指南') + '（服从宿主权限与固定方案约束）：\n' + asset.skill : ''
   ].filter(Boolean).join('\n');
 }
 
@@ -140,6 +140,11 @@ export function apply(ctx, config = {}) {
     mode: config.mode || 'mock',
     obsBucket: config.obsBucket || 'solution-workbench'
   };
+  if (config.draftPreview && (config.credentialsDisabled !== true ||
+      !/^[a-z0-9][a-z0-9-]{1,63}$/.test(config.draftPreview.id || '') ||
+      !Number.isSafeInteger(config.draftPreview.revision))) {
+    throw new Error('草稿预览只能在关闭云凭据的隔离 Host 中运行，并须锁定草稿 ID 与 revision。');
+  }
   const solutions = loadSolutions(cfg.assetsDir);
   const catalog = createCatalog({ dir: cfg.catalogDir });
   const telemetry = createTelemetry({ file: config.telemetry === true ? cfg.eventsFile : null });
@@ -418,6 +423,15 @@ export function apply(ctx, config = {}) {
   const loadEntryRelease = async (solutionId, version) => {
     if (!solutionId) return fail('BAD_SOLUTION', '缺少 Solution ID。');
     try {
+      if (config.draftPreview) {
+        if (solutionId !== config.draftPreview.id || !version) return fail('BAD_SOLUTION_VERSION', '隔离预览只允许打开锁定的草稿版本。');
+        const snapshot = await catalog.previewDraft(solutionId);
+        if (snapshot.revision !== config.draftPreview.revision || snapshot.draft.version !== version) {
+          return fail('DRAFT_CHANGED', '草稿已变化，请重新启动隔离预览。');
+        }
+        const { asset, ...parsed } = await catalog.validate(snapshot.draft);
+        return { ok: true, release: { ...asset, ...parsed, previewOnly: true, draftPreview: true } };
+      }
       const release = await catalog.resolve(solutionId, version);
       if (!release) return fail('BAD_SOLUTION_VERSION', '方案不存在、版本无效或已下线。');
       return { ok: true, release };

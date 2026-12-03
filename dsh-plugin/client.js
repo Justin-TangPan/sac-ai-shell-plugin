@@ -2082,7 +2082,7 @@ function buildCSS() {
         // —— L1 面板标题栏（含最大化按钮：展开时隐藏中间对话区）——
         h('div', { className: 'aiwb2-head' },
           h('span', { className: 'aiwb2-title' }, '解决方案实践'),
-          v.solution.previewOnly ? h('span', { className: 'aiwb2-badge mock' }, '仅规划预览') : v.solution.published ? h('span', { className: 'aiwb2-badge' }, '已发布固定方案') : v.mode === 'mock' ? h('span', { className: 'aiwb2-badge mock' }, '模拟环境') : null,
+          v.solution.draftPreview ? h('span', { className: 'aiwb2-badge mock' }, '未发布草稿 · 隔离预览') : v.solution.previewOnly ? h('span', { className: 'aiwb2-badge mock' }, '仅规划预览') : v.solution.published ? h('span', { className: 'aiwb2-badge' }, '已发布固定方案') : v.mode === 'mock' ? h('span', { className: 'aiwb2-badge mock' }, '模拟环境') : null,
           h('span', { className: 'aiwb2-st' }, `${v.conversation.name} · ${v.conversation.status}`),
           h('button', { title: '展开 / 恢复面板', 'aria-label': '展开或恢复面板', onClick: toggleMax,
             style: { background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: '2px 4px', flex: 'none' } },
@@ -2237,7 +2237,7 @@ function buildCSS() {
         return h('div', { className: 'aiwb2', style: { padding: 8 } }, h('style', null, css),
           h('div', { className: 'aiwb2-head' },
             h('span', { className: 'aiwb2-title' }, v.solution?.name || '解决方案实践'),
-            v.solution?.previewOnly ? h('span', { className: 'aiwb2-badge mock' }, '仅规划预览') : v.solution?.published ? h('span', { className: 'aiwb2-badge' }, '已发布固定方案') : v.mode === 'mock' ? h('span', { className: 'aiwb2-badge mock' }, '模拟环境') : null,
+            v.solution?.draftPreview ? h('span', { className: 'aiwb2-badge mock' }, '未发布草稿 · 隔离预览') : v.solution?.previewOnly ? h('span', { className: 'aiwb2-badge mock' }, '仅规划预览') : v.solution?.published ? h('span', { className: 'aiwb2-badge' }, '已发布固定方案') : v.mode === 'mock' ? h('span', { className: 'aiwb2-badge mock' }, '模拟环境') : null,
             h('span', { className: 'aiwb2-st' }, `${v.conversation?.name || ''} · ${v.conversation?.status || ''}`)),
           h('div', { className: 'aiwb2-steps' }, STAGES.map(([id, label], i) =>
             h('span', { key: id, className: `aiwb2-step${i === stageIdx ? ' on' : ''}` },

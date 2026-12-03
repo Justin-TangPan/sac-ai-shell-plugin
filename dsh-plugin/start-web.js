@@ -42,11 +42,19 @@ async function main() {
     port: { type: 'string', default: '0' },
     profile: { type: 'string', default: 'web' },
     'state-dir': { type: 'string' },
+    'catalog-dir': { type: 'string' },
+    'preview-draft-id': { type: 'string' },
+    'preview-draft-revision': { type: 'string' },
     'no-open': { type: 'boolean', default: false },
     'enable-cloud': { type: 'boolean', default: false }
   } });
   if (!/^\d{1,5}$/.test(values.port) || Number(values.port) > 65535) throw new Error('端口须在 0–65535 之间。');
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(values.profile)) throw new Error('profile 须为小写字母开头的短名称。');
+  if (values['preview-draft-id'] && !/^[a-z0-9][a-z0-9-]{1,63}$/.test(values['preview-draft-id'])) throw new Error('草稿 Solution ID 无效。');
+  if (values['preview-draft-id'] && (!values['catalog-dir'] || !values['state-dir'] || values['enable-cloud'] ||
+      !/^\d+$/.test(values['preview-draft-revision'] || ''))) {
+    throw new Error('隔离草稿预览须指定独立 state-dir、catalog-dir、草稿 revision，且不得启用云凭据。');
+  }
   const stateDir = path.resolve(values['state-dir'] || defaultStateDir);
   const profileDir = path.join(stateDir, 'profiles', values.profile);
   const entryWorkspacePath = path.join(stateDir, 'workspaces', 'solutions');
@@ -74,11 +82,12 @@ async function main() {
   await writeFile(overlay, JSON.stringify([{
     id: 'ai-deploy-workbench', name: packageName,
     config: {
-      catalogDir: path.join(stateDir, 'catalog'),
+      catalogDir: values['catalog-dir'] ? path.resolve(values['catalog-dir']) : path.join(stateDir, 'catalog'),
       dataFile: path.join(stateDir, 'state.json'),
       eventsFile: path.join(stateDir, 'events.json'),
       entryWorkspacePath,
-      credentialsDisabled: !values['enable-cloud']
+      credentialsDisabled: !values['enable-cloud'],
+      draftPreview: values['preview-draft-id'] ? { id: values['preview-draft-id'], revision: Number(values['preview-draft-revision']) } : null
     }
   }], null, 2) + '\n');
   const args = ['--expose-internals', cli, '--profile', values.profile, '--patch', overlay, '--host', '127.0.0.1', '--port', values.port];
