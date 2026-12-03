@@ -1218,7 +1218,15 @@ function buildCSS() {
           return h('button', { className: 'aiwb2-btn pri', disabled, onClick: openDeployConfirm },
             quoteOk ? '确认配置并部署' : (valOk ? '先询价' : '配额未通过'));
         }
-        if (v.conversation.stage === 'deliver') return deployed ? h('button', { className: 'aiwb2-btn pri', onClick: () => act('stage', { stage: 'use' }) }, '访问应用') : h('button', { className: 'aiwb2-btn', disabled: true }, '部署中…');
+        if (v.conversation.stage === 'deliver') {
+          if (deployed) return h('button', { className: 'aiwb2-btn pri', onClick: () => act('stage', { stage: 'use' }) }, '访问应用');
+          if (v.solution.published && !v.solution.previewOnly) {
+            return h('button', { className: 'aiwb2-btn pri', disabled: busy,
+              title: '将创建空栈、生成执行计划并执行 RFS Apply',
+              onClick: () => act('workflow', { operation: 'rfs' }) }, '执行 RFS 部署');
+          }
+          return h('button', { className: 'aiwb2-btn', disabled: true }, '部署中…');
+        }
         if (v.conversation.stage === 'use') return h('button', { className: 'aiwb2-btn pri', onClick: () => act('stage', { stage: 'ops' }) }, '进入运维管理');
         return h('button', { className: 'aiwb2-btn pri', onClick: () => v.instance?.accessUrl && act('open-app', { url: v.instance.accessUrl }) }, '访问应用');
       };
@@ -1267,6 +1275,7 @@ function buildCSS() {
                 cap && !cap.logs ? h('div', { className: 'aiwb2-warn' }, '未接入日志：该方案暂不提供运行日志查询。') : null,
                 cap && !cap.resize ? h('div', { className: 'aiwb2-warn' }, '未接入升配：该方案不支持资源扩容。') : null,
                 h('button', { className: 'aiwb2-btn danger', disabled: busy || v.solution.previewOnly || (cap && !cap.uninstall), onClick: () => act('workflow', { operation: 'uninstall' }) }, 'AI 规划卸载'),
+                h('button', { className: 'aiwb2-btn danger', disabled: busy || v.solution.previewOnly, onClick: () => act('workflow', { operation: 'cleanup' }) }, 'RFS 一键清理'),
                 cap && !cap.uninstall ? h('div', { className: 'aiwb2-warn' }, '未接入卸载：该方案不支持方案卸载。') : null)
               : v.conversation.stage === 'deliver' ? h(StageDeliver, { v, api, busy, act, openConfirm: openDeployConfirm })
                 : v.conversation.stage === 'use' ? h(StageUse, { v, act })

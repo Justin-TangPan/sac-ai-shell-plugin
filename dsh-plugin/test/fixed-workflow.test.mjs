@@ -20,7 +20,15 @@ test('panel workflows stay in the bound chat and preserve price and approval gat
   assert.match(deploy.payload.workflow.prompt, /RFS 受控通道/);
   assert.match(deploy.payload.workflow.prompt, /RFS_CHANNEL_UNCONFIGURED/);
   assert.doesNotMatch(deploy.payload.workflow.prompt, /使用原生 aishell__terraform_apply/);
+  const rfs = fixedWorkflow(bound, 'rfs', 'chat-1');
+  assert.match(rfs.payload.workflow.prompt, /solution_deploy action=rfs/);
+  assert.match(rfs.payload.workflow.prompt, /创建空栈/);
+  const cleanup = fixedWorkflow(bound, 'cleanup', 'chat-1');
+  assert.match(cleanup.payload.workflow.prompt, /solution_deploy action=cleanup/);
+  assert.match(cleanup.payload.workflow.prompt, /一键清理/);
   assert.equal(fixedWorkflow({ ...bound, release: { ...release, previewOnly: true } }, 'deploy', 'chat-1').error.code, 'PREVIEW_ONLY');
+  assert.equal(fixedWorkflow({ ...bound, release: { ...release, previewOnly: true } }, 'rfs', 'chat-1').error.code, 'PREVIEW_ONLY');
+  assert.equal(fixedWorkflow({ ...bound, release: { ...release, previewOnly: true } }, 'cleanup', 'chat-1').error.code, 'PREVIEW_ONLY');
 });
 
 test('verified native inventory creates a real instance, unlocks use/ops, and never enables mock operations', () => {
