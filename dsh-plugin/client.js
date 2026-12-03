@@ -688,7 +688,6 @@ const FIELD_META = {
     const unit = config.charging_unit ?? defaults.charging_unit ?? 'month';
     return `${value}${unit === 'year' ? ' 年' : ' 个月'}`;
   }],
-  keypair_name: ['SSH 密钥对名称', (value) => value ? String(value) : '必填，尚未设置'],
   admin_password: ['实例登录密码', (value) => value ? '已设置（敏感值不展示）' : '必填，尚未设置']
 };
 
@@ -708,7 +707,7 @@ function formatPublishedOptionLabel(key, value, config = {}, defaults = {}) {
 
 function buildDeploymentCheckSummary({ schema = {}, config = {}, validation = null, evidence = null, epsAcknowledged = false, checking = false } = {}) {
   const missing = Object.entries(schema).filter(([key, field]) => field?.required === true
-    && (config[key] == null || String(config[key]).trim() === '')).map(([key, field]) => field?.label || (key === 'keypair_name' ? 'SSH 密钥对名称' : key === 'admin_password' ? '实例登录密码' : key));
+    && (config[key] == null || String(config[key]).trim() === '')).map(([key, field]) => field?.label || (key === 'admin_password' ? '实例登录密码' : key));
   const checks = evidence?.prechecks || null;
   const epsDeclaredOnly = checks?.epsDeclarationOnly === true;
   const evidenceStale = evidence?.prechecksStale === true || (evidence?.plan?.saved === true && evidence?.plan?.current !== true);
@@ -814,8 +813,7 @@ function buildPublishedPlanModel(view) {
       value: changed ? `当前：${currentText}；模板默认：${defaultText}` : (isMissing ? currentText : `默认：${defaultText}`),
       required: isRequired,
       missing: isMissing,
-      help: key === 'admin_password' ? '实例登录密码只用于创建或重置服务器密码，不回显、不记录到日志或输出。'
-        : key === 'keypair_name' ? '填写账号中已存在的 SSH 密钥对名称；私钥由用户保管，不上传到工作台。' : (field.label || ''),
+      help: key === 'admin_password' ? '实例登录密码只用于创建或重置服务器密码，不回显、不记录到日志或输出。' : (field.label || ''),
       options: options.length ? options.map((option) => format(option, defaults, defaults)).join('、') : '',
       address: key === 'system_disk_size' ? 'huaweicloud_compute_instance.compute_instance' : null
     };
@@ -1329,7 +1327,7 @@ function buildCSS() {
                 item.help ? h('div', { className: 'aiwb2-note' }, item.help) : null,
                 item.options ? h('div', { className: 'aiwb2-note' }, '可选：' + item.options) : null))))),
           model.requiredVariables.length ? h('p', { className: 'aiwb2-warn' }, '模板变量仍待填写：' + model.requiredVariables.join('、')) : null,
-          h('div', { className: 'aiwb2-pub-next' }, '下一步：前往“资源选购”填写 SSH 密钥对名称等必填项，再运行 Host 原生预检和真实报价。此方案规划页不展示演示价格，也未执行部署。'),
+          h('div', { className: 'aiwb2-pub-next' }, '下一步：前往“资源选购”填写实例登录密码等必填项，再运行 Host 原生预检和真实报价。此方案规划页不展示演示价格，也未执行部署。'),
           model.outputs.length ? h('details', { className: 'aiwb2-pub-details' },
             h('summary', null, '部署后由 Host outputs / state 提供的信息'),
             h('ul', null, model.outputs.map((output) => h('li', { key: output }, output)))) : null,

@@ -106,6 +106,66 @@ function deliveryOf(value) {
   };
 }
 
+const HERMES_ADMIN_PASSWORD_PARAMETER = Object.freeze({ type: 'secret', required: true, minLength: 8, maxLength: 26 });
+
+const HERMES_LEGACY_LOGIN_SECTION_START = '### 登录方式';
+
+const HERMES_LEGACY_MARKERS = /keypair_name|key_pair|keypair|SSH 密钥|密钥对/;
+
+function replaceHermesText(text, pairs) {
+  let value = text;
+  for (const [from, to] of pairs) value = value.split(from).join(to);
+  return value;
+}
+
+function migrateHermesDraft(row) {
+  if (!row || row.id !== 'hermes-agent' || !row.draft || typeof row.draft !== 'object') return;
+  const draft = row.draft;
+  let changed = false;
+
+  const options = Object.fromEntries(Object.entries(draft.parameterOptions || {}));
+  if (Object.prototype.hasOwnProperty.call(options, 'keypair_name') ||
+      Object.prototype.hasOwnProperty.call(options, 'key_pair') ||
+      Object.prototype.hasOwnProperty.call(options, 'keypair')) {
+    delete options.keypair_name;
+    delete options.key_pair;
+    delete options.keypair;
+    options.admin_password = { ...HERMES_ADMIN_PASSWORD_PARAMETER };
+    changed = true;
+  }
+
+  let skill = typeof draft.skill === 'string' ? draft.skill : '';
+  if (skill && HERMES_LEGACY_MARKERS.test(skill)) {
+    const start = skill.indexOf(HERMES_LEGACY_LOGIN_SECTION_START);
+    if (start !== -1) {
+      const searchFrom = start + HERMES_LEGACY_LOGIN_SECTION_START.length;
+      const nextHeading = skill.indexOf('\n### ', searchFrom);
+      const end = nextHeading === -1 ? skill.length : nextHeading;
+      const replacement = [
+        '### 登录方式（实例密码）',
+        '- 实例登录使用 `admin_password` 敏感参数，部署前必填，长度 8-26 位且不得含控制字符。工作台仅以密码输入框接收，不回显、不写入对话、日志、输出或 user_data。',
+        '- Terraform 仅以 `admin_pass` 注入实例；部署前需真实预检核对该参数已设置且符合长度约束。不得要求客户提供其他登录参数，也不得在 Agent 对话中索取或复述密码。',
+        ''
+      ].join('\n');
+      skill = skill.slice(0, start) + replacement + skill.slice(end);
+    }
+    skill = replaceHermesText(skill, [
+      ['Hermes 用途、区域、单机架构、SSH 登录与 9119 隧道访问方式', 'Hermes 用途、区域、单机架构、实例密码与 9119 隧道访问方式'],
+      ['强调 `keypair_name` 必填且为账号已有密钥对名称；规格须', '强调密码必填且仅经敏感参数通道设置；规格须'],
+      ['部署前核对密钥对存在性、`cn-north-4` 区域', '部署前核对密码已设置、`cn-north-4` 区域'],
+      ['- 私钥、模型 API Key、镜像凭据等秘密一律不进入工作台、对话、模板或日志。', '- 实例密码、模型 API Key、镜像凭据等秘密不得进入对话、输出、日志或非敏感配置；实例密码仅经受保护的工作台敏感变量通道进入 Terraform。']
+    ]);
+    if (HERMES_LEGACY_MARKERS.test(skill)) {
+      skill = skill.split('\n').filter((line) => !HERMES_LEGACY_MARKERS.test(line)).join('\n');
+    }
+    changed = true;
+  }
+
+  if (!changed) return;
+  row.draft = { ...draft, parameterOptions: options, skill };
+}
+
+
 function normalize(draft) {
   const id = text(draft.id, 64);
   const version = text(draft.version, 48);
@@ -360,6 +420,7 @@ export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = nu
           row.revision ??= 0;
           row.draftStatus ??= 'draft';
           row.testRecords ??= [];
+          migrateHermesDraft(row);
         }
       }
       return catalog;

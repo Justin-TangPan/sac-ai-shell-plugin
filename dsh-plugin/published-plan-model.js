@@ -18,7 +18,6 @@ const FIELD_META = {
     const unit = config.charging_unit ?? defaults.charging_unit ?? 'month';
     return `${value}${unit === 'year' ? ' 年' : ' 个月'}`;
   }],
-  keypair_name: ['SSH 密钥对名称', (value) => value ? String(value) : '必填，尚未设置'],
   admin_password: ['实例登录密码', (value) => value ? '已设置（敏感值不展示）' : '必填，尚未设置']
 };
 
@@ -38,7 +37,7 @@ export function formatPublishedOptionLabel(key, value, config = {}, defaults = {
 
 export function buildDeploymentCheckSummary({ schema = {}, config = {}, validation = null, evidence = null, epsAcknowledged = false, checking = false } = {}) {
   const missing = Object.entries(schema).filter(([key, field]) => field?.required === true
-    && (config[key] == null || String(config[key]).trim() === '')).map(([key, field]) => field?.label || (key === 'keypair_name' ? 'SSH 密钥对名称' : key === 'admin_password' ? '实例登录密码' : key));
+    && (config[key] == null || String(config[key]).trim() === '')).map(([key, field]) => field?.label || (key === 'admin_password' ? '实例登录密码' : key));
   const checks = evidence?.prechecks || null;
   const epsDeclaredOnly = checks?.epsDeclarationOnly === true;
   const evidenceStale = evidence?.prechecksStale === true || (evidence?.plan?.saved === true && evidence?.plan?.current !== true);
@@ -144,8 +143,7 @@ export function buildPublishedPlanModel(view) {
       value: changed ? `当前：${currentText}；模板默认：${defaultText}` : (isMissing ? currentText : `默认：${defaultText}`),
       required: isRequired,
       missing: isMissing,
-      help: key === 'admin_password' ? '实例登录密码只用于创建或重置服务器密码，不回显、不记录到日志或输出。'
-        : key === 'keypair_name' ? '填写账号中已存在的 SSH 密钥对名称；私钥由用户保管，不上传到工作台。' : (field.label || ''),
+      help: key === 'admin_password' ? '实例登录密码只用于创建或重置服务器密码，不回显、不记录到日志或输出。' : (field.label || ''),
       options: options.length ? options.map((option) => format(option, defaults, defaults)).join('、') : '',
       address: key === 'system_disk_size' ? 'huaweicloud_compute_instance.compute_instance' : null
     };

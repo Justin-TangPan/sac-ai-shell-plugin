@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -137,6 +137,43 @@ test('secret parameter rejects a non-sensitive Terraform variable', () => {
   const bytes = Buffer.from(template.toString() + '\nvariable "admin_password" {\n type = string\n }');
   const asset = { ...draft, parameterOptions: { admin_password: { type: 'secret', required: true, minLength: 8, maxLength: 26 } } };
   assert.throws(() => parseTemplate(new URL(draft.templateUrl), bytes, asset), /敏感密码参数/);
+});
+
+test('catalog read migrates stale Hermes keypair draft to admin_password and preserves clean drafts', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'sac-catalog-migrate-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'catalog.json');
+  const baseDraft = {
+    id: 'hermes-agent', version: '1.0.4', name: 'Hermes Agent', app: 'ECS',
+    description: 'Hermes Agent 单机部署', prompt: 'Describe deployment.', epsVar: 'enterprise_project_id',
+    output: 'instance_id', templateUrl: 'https://unit-test.obs.cn-north-4.myhuaweicloud.com/main.tf',
+    checksum: createHash('sha256').update(template).digest('hex')
+  };
+  const staleDraft = {
+    ...baseDraft,
+    parameterOptions: { keypair_name: { type: 'text', required: true, maxLength: 64 } },
+    skill: '### 登录方式（密钥对，不是口令）\n- keypair_name 是部署前必填文本参数。\n- 使用账号内已有的 SSH 密钥或密钥对完成 SSH 登录。'
+  };
+  const staleRow = { id: 'hermes-agent', revision: 4, draftStatus: 'draft', testRecords: [], releases: {}, audit: [], activeVersion: null, draft: staleDraft };
+  await writeFile(file, JSON.stringify({ 'hermes-agent': staleRow }, null, 2), 'utf8');
+  const catalog = productionCatalog({ dir, fetcher: async () => new Response(template) });
+  const migrated = (await catalog.list()).find((row) => row.id === 'hermes-agent');
+  assert.deepEqual(migrated.draft.parameterOptions, { admin_password: { type: 'secret', required: true, minLength: 8, maxLength: 26 } });
+  assert.equal(Object.hasOwn(migrated.draft.parameterOptions, 'keypair_name'), false);
+  assert.doesNotMatch(migrated.draft.skill, /keypair_name|key_pair|keypair|SSH 密钥|密钥对/);
+  assert.match(migrated.draft.skill, /admin_password/);
+  assert.match(migrated.draft.skill, /实例密码/);
+
+  const cleanDraft = {
+    ...baseDraft,
+    parameterOptions: { admin_password: { type: 'secret', required: true, minLength: 8, maxLength: 26 } },
+    skill: '### 登录方式（实例密码）\n- 实例登录使用 `admin_password` 敏感参数。'
+  };
+  const cleanRow = { id: 'hermes-agent', revision: 5, draftStatus: 'draft', testRecords: [], releases: {}, audit: [], activeVersion: null, draft: cleanDraft };
+  await writeFile(file, JSON.stringify({ 'hermes-agent': cleanRow }, null, 2), 'utf8');
+  const preserved = (await catalog.list()).find((row) => row.id === 'hermes-agent');
+  assert.deepEqual(preserved.draft.parameterOptions, cleanDraft.parameterOptions);
+  assert.equal(preserved.draft.skill, cleanDraft.skill);
 });
 
 async function withCatalog(t, fn) {

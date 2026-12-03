@@ -25,7 +25,7 @@
   },
   "presetPrompts": [
     { "id": "understand-solution", "label": "了解方案与架构", "stages": ["plan"], "prompt": "请结合当前 Hermes Agent 方案说明用途、固定资源架构、默认配置和交付边界；只读取方案数据，不创建部署工作区。" },
-    { "id": "deployment-prerequisites", "label": "查看部署前提", "stages": ["plan", "select"], "prompt": "请核对当前账号部署此方案前需要满足的区域、SSH 密钥对、权限、网络、配额和企业项目条件；未知项明确列出，不执行部署。" },
+    { "id": "deployment-prerequisites", "label": "查看部署前提", "stages": ["plan", "select"], "prompt": "请核对当前账号部署此方案前需要满足的区域、实例登录密码、权限、网络、配额和企业项目条件；未知项明确列出，不执行部署。" },
     { "id": "real-quote", "label": "获取真实报价", "stages": ["plan", "select"], "prompt": "请按当前配置获取 Host 原生 Terraform plan、真实资源询价及部署预检，展示计费口径、未计价项和告警；不要使用模拟价格，也不要部署。" },
     { "id": "adjust-config", "label": "调整部署配置", "stages": ["plan", "select"], "prompt": "请列出模板允许调整的参数及约束，等我指定目标值后再修改并重新询价、预检；不要改模板或资源拓扑。" },
     { "id": "deployment-review", "label": "检查部署清单", "stages": ["select", "deliver"], "prompt": "请读取当前真实 plan、报价、预检和权限结果，列出将创建或变更的资源、费用及数据影响；只做审查，不执行 apply。" },

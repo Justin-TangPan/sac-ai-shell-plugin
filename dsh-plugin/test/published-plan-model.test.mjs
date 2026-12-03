@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { buildPublishedPlanModel, formatPublishedOptionLabel, buildDeploymentCheckSummary } from '../published-plan-model.js';
 
-test('deployment check card: summarizes missing keypair before precheck', () => {
-  const result = buildDeploymentCheckSummary({ schema: { keypair_name: { required: true, label: 'SSH 密钥对名称' } }, config: { keypair_name: '' } });
+test('deployment check card: summarizes missing admin password before precheck', () => {
+  const result = buildDeploymentCheckSummary({ schema: { admin_password: { required: true, label: '实例登录密码' } }, config: { admin_password: '' } });
   assert.equal(result.status, '未开始');
-  assert.deepEqual(result.missing, ['SSH 密钥对名称']);
+  assert.deepEqual(result.missing, ['实例登录密码']);
   assert.equal(result.canContinue, false);
 });
 
@@ -71,10 +71,10 @@ const releaseView = () => ({
     charging_mode: { default: 'postPaid', options: ['postPaid', 'prePaid'] },
     charging_unit: { default: 'month', options: ['month', 'year'] },
     charging_period: { default: '1', options: ['1', '3'] },
-    keypair_name: { default: '', required: true, type: 'text', label: '账号内已存在的 SSH 密钥对名称，部署前必填；私钥由用户保存。' }
+    admin_password: { default: '', required: true, type: 'secret', minLength: 8, maxLength: 26, label: '实例登录密码' }
   },
-  defaults: { ecs_flavor: 'x1.2u.4g', system_disk_size: '100', bandwidth_size: '300', charging_mode: 'postPaid', charging_unit: 'month', charging_period: '1', keypair_name: '' },
-  config: { ecs_flavor: 'x1.2u.4g', system_disk_size: '100', bandwidth_size: '300', charging_mode: 'postPaid', charging_unit: 'month', charging_period: '1', keypair_name: '' }
+  defaults: { ecs_flavor: 'x1.2u.4g', system_disk_size: '100', bandwidth_size: '300', charging_mode: 'postPaid', charging_unit: 'month', charging_period: '1', admin_password: '' },
+  config: { ecs_flavor: 'x1.2u.4g', system_disk_size: '100', bandwidth_size: '300', charging_mode: 'postPaid', charging_unit: 'month', charging_period: '1', admin_password: '' }
 });
 
 test('published plan model preserves the released Terraform graph and localizes customer-facing resources', () => {
@@ -88,22 +88,21 @@ test('published plan model preserves the released Terraform graph and localizes 
   assert.ok(model.inventory.some((item) => item.label === '安全组规则：Cloud Shell SSH'));
 });
 
-test('system disk is shown as ECS configuration and keypair remains an explicitly required SSH name', () => {
+test('system disk is shown as ECS configuration and admin password is the required sensitive login', () => {
   const model = buildPublishedPlanModel(releaseView());
   assert.equal(model.resources.some((item) => item.type === 'huaweicloud_blockstorage_volume'), false);
   assert.equal(model.inventory.find((item) => item.label === '云服务器系统盘').quantity, 'ECS 内嵌配置，不是独立 Terraform 资源');
-  const keypair = model.configuration.find((item) => item.key === 'keypair_name');
-  assert.equal(keypair.required, true);
-  assert.equal(keypair.missing, true);
-  assert.match(keypair.value, /SSH 密钥对名称|必填/);
-  assert.match(keypair.help, /私钥由用户保管/);
-  assert.doesNotMatch(JSON.stringify(model), /密码|password/i);
+  const adminPassword = model.configuration.find((item) => item.key === 'admin_password');
+  assert.equal(adminPassword.required, true);
+  assert.equal(adminPassword.missing, true);
+  assert.match(adminPassword.value, /实例登录密码|必填/);
+  assert.match(adminPassword.help, /不回显/);
+  assert.doesNotMatch(JSON.stringify(model), /Password-1234-Acceptance/);
+  assert.doesNotMatch(JSON.stringify(model), /keypair_name/);
 });
 
 test('sensitive password is masked in the published plan model and never echoed', () => {
   const view = releaseView();
-  view.schema.admin_password = { type: 'secret', required: true, minLength: 8, maxLength: 26, label: '实例登录密码', default: '' };
-  view.defaults.admin_password = '';
   view.config.admin_password = 'Password-1234-Acceptance';
   const model = buildPublishedPlanModel(view);
   const row = model.configuration.find((item) => item.key === 'admin_password');

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const pluginDir = fileURLToPath(new URL('.', import.meta.url));
@@ -19,7 +19,7 @@ function run(executable, args, env, stdio = 'inherit') {
   });
 }
 
-async function linkPlugin(profileDir) {
+export async function configurePluginDependency(profileDir) {
   const manifestFile = path.join(profileDir, 'package.json');
   const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
   const link = path.join(profileDir, 'node_modules', packageName);
@@ -34,6 +34,49 @@ async function linkPlugin(profileDir) {
   manifest.dependencies[packageName] = dependency;
   if (!bundles.includes(packageName)) bundles.push(packageName);
   await writeFile(manifestFile, JSON.stringify(manifest, null, 2) + '\n');
+}
+
+export function buildHostArgs({ cli, profile, overlay, port, noOpen }) {
+  const args = ['--expose-internals', cli, '--profile', profile, '--patch', overlay, '--host', '127.0.0.1', '--port', port];
+  if (noOpen) args.push('--no-open');
+  return args;
+}
+
+/**
+ * Return preview-only Agent preset overrides.
+ *
+ * The AI Shell base bundle already mounts the shared prompt, instructions,
+ * and tool plugins at profile scope. The web preinstall patch repeats those
+ * plugins inside each preset. Their prompt registrations are tied to the
+ * profile-scoped SystemPrompt service, so mounting them again through a
+ * preset collides with sections such as deployment:persona-prefix and
+ * context:file-reference. Keep the public preset identities and add only
+ * preset-specific capabilities; shared plugins remain available from base.
+ */
+export function buildPreviewPresetOverrides() {
+  return [
+    {
+      id: 'preset-standard',
+      name: '@deepseek-ai/dsh-agent-preset',
+      config: { id: 'standard', order: 1, plugins: [] }
+    },
+    {
+      id: 'preset-ptc',
+      name: '@deepseek-ai/dsh-agent-preset',
+      config: {
+        id: 'ptc', order: 2,
+        plugins: [{ id: 'tool-executor-ptc', name: '@deepseek-ai/dsh-tool-executor-ptc' }]
+      }
+    },
+    {
+      id: 'preset-cordis',
+      name: '@deepseek-ai/dsh-agent-preset',
+      config: {
+        id: 'cordis', order: 4,
+        plugins: [{ id: 'tool-cordis', name: '@deepseek-ai/dsh-tool-cordis' }]
+      }
+    }
+  ];
 }
 
 async function main() {
@@ -75,11 +118,11 @@ async function main() {
 
   await run(executable, ['--expose-internals', cli, '--profile', values.profile, '--dump-default-config'], env, ['ignore', 'ignore', 'inherit']);
   await run(executable, ['--expose-internals', preinstall, profileDir], env);
-  await linkPlugin(profileDir);
+  await configurePluginDependency(profileDir);
   await mkdir(entryWorkspacePath, { recursive: true });
 
   const overlay = path.join(stateDir, 'workbench.patch.yml');
-  await writeFile(overlay, JSON.stringify([{
+  const overlayEntries = [{
     id: 'ai-deploy-workbench', name: packageName,
     config: {
       catalogDir: values['catalog-dir'] ? path.resolve(values['catalog-dir']) : path.join(stateDir, 'catalog'),
@@ -89,13 +132,16 @@ async function main() {
       credentialsDisabled: !values['enable-cloud'],
       draftPreview: values['preview-draft-id'] ? { id: values['preview-draft-id'], revision: Number(values['preview-draft-revision']) } : null
     }
-  }], null, 2) + '\n');
-  const args = ['--expose-internals', cli, '--profile', values.profile, '--patch', overlay, '--host', '127.0.0.1', '--port', values.port];
-  if (values['no-open']) args.push('--no-open');
+  }];
+  if (values['preview-draft-id']) overlayEntries.push(...buildPreviewPresetOverrides());
+  await writeFile(overlay, JSON.stringify(overlayEntries, null, 2) + '\n');
+  const args = buildHostArgs({ cli, profile: values.profile, overlay, port: values.port, noOpen: values['no-open'] });
   await run(executable, args, env);
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}

@@ -479,7 +479,7 @@ function buildCSS() {
                 item.help ? h('div', { className: 'aiwb2-note' }, item.help) : null,
                 item.options ? h('div', { className: 'aiwb2-note' }, '可选：' + item.options) : null))))),
           model.requiredVariables.length ? h('p', { className: 'aiwb2-warn' }, '模板变量仍待填写：' + model.requiredVariables.join('、')) : null,
-          h('div', { className: 'aiwb2-pub-next' }, '下一步：前往“资源选购”填写 SSH 密钥对名称等必填项，再运行 Host 原生预检和真实报价。此方案规划页不展示演示价格，也未执行部署。'),
+          h('div', { className: 'aiwb2-pub-next' }, '下一步：前往“资源选购”填写实例登录密码等必填项，再运行 Host 原生预检和真实报价。此方案规划页不展示演示价格，也未执行部署。'),
           model.outputs.length ? h('details', { className: 'aiwb2-pub-details' },
             h('summary', null, '部署后由 Host outputs / state 提供的信息'),
             h('ul', null, model.outputs.map((output) => h('li', { key: output }, output)))) : null,
