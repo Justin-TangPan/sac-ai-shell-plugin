@@ -13,6 +13,7 @@
     "./obs-store": "./obs-store.js",
     "./skills": "./skills.js",
     "./rfs-channel": "./rfs-channel.js",
+    "./rfs-contract": "./rfs-contract.js",
     "./design-tokens": "./design-tokens.js",
     "./my-solutions": "./my-solutions.js",
     "./permission-mode": "./permission-mode.js",
@@ -52,6 +53,7 @@
     "fixed-workflow.js",
     "parameter-schema.js",
     "rfs-channel.js",
+    "rfs-contract.js",
     "web-entry.js",
     "start-web.js"
   ],

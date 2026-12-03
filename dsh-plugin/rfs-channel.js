@@ -6,6 +6,8 @@
  * OpenAPI writes.  A platform bridge supplies the concrete RFS calls; until
  * one is configured every write operation fails closed.
  */
+import { validateRfsApplyApproval, validateRfsDestroyRequest, validateRfsPrepareIntent } from './rfs-contract.js';
+
 export function createRfsDeploymentChannel(bridge = null) {
   const available = !!bridge && typeof bridge.prepare === 'function' && typeof bridge.apply === 'function' && typeof bridge.destroy === 'function';
 
@@ -22,16 +24,22 @@ export function createRfsDeploymentChannel(bridge = null) {
 
     async prepare(intent) {
       if (!available) return unavailable('prepare');
+      const validation = validateRfsPrepareIntent(intent);
+      if (!validation.ok) return { ok: false, error: { code: 'RFS_CONTRACT_INVALID', message: validation.errors.join('; ') } };
       return bridge.prepare(intent);
     },
 
     async apply(approval) {
       if (!available) return unavailable('apply');
+      const validation = validateRfsApplyApproval(approval);
+      if (!validation.ok) return { ok: false, error: { code: 'RFS_CONTRACT_INVALID', message: validation.errors.join('; ') } };
       return bridge.apply(approval);
     },
 
     async destroy(request) {
       if (!available) return unavailable('destroy');
+      const validation = validateRfsDestroyRequest(request);
+      if (!validation.ok) return { ok: false, error: { code: 'RFS_CONTRACT_INVALID', message: validation.errors.join('; ') } };
       return bridge.destroy(request);
     }
   };
