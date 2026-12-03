@@ -8,6 +8,7 @@ const pluginDir = fileURLToPath(new URL('.', import.meta.url));
 const defaultStateDir = path.resolve(pluginDir, '../.sac-web');
 const packageName = '@local/ai-deploy-workbench';
 export const DEFAULT_WEB_PORT = '5000';
+export const DEFAULT_ADMIN_PORT = '6001';
 
 function run(executable, args, env, stdio = 'inherit') {
   return new Promise((resolve, reject) => {
@@ -84,6 +85,7 @@ async function main() {
   if (process.platform !== 'win32') throw new Error('本地启动器需要 Windows AI Shell 桌面安装。');
   const { values } = parseArgs({ options: {
     port: { type: 'string', default: DEFAULT_WEB_PORT },
+    'admin-port': { type: 'string', default: DEFAULT_ADMIN_PORT },
     profile: { type: 'string', default: 'web' },
     'state-dir': { type: 'string' },
     'catalog-dir': { type: 'string' },
@@ -93,6 +95,7 @@ async function main() {
     'enable-cloud': { type: 'boolean', default: false }
   } });
   if (!/^\d{1,5}$/.test(values.port) || Number(values.port) > 65535) throw new Error('端口须在 0–65535 之间。');
+  if (!/^\d{1,5}$/.test(values['admin-port']) || Number(values['admin-port']) > 65535) throw new Error('运营端端口须在 0–65535 之间。');
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(values.profile)) throw new Error('profile 须为小写字母开头的短名称。');
   if (values['preview-draft-id'] && !/^[a-z0-9][a-z0-9-]{1,63}$/.test(values['preview-draft-id'])) throw new Error('草稿 Solution ID 无效。');
   if (values['preview-draft-id'] && (!values['catalog-dir'] || !values['state-dir'] || values['enable-cloud'] ||
@@ -102,6 +105,7 @@ async function main() {
   const stateDir = path.resolve(values['state-dir'] || defaultStateDir);
   const profileDir = path.join(stateDir, 'profiles', values.profile);
   const entryWorkspacePath = path.join(stateDir, 'workspaces', 'solutions');
+  const catalogDir = values['catalog-dir'] ? path.resolve(values['catalog-dir']) : path.join(stateDir, 'catalog');
 
   const installDir = process.env.SAC_AI_SHELL_INSTALL || path.join(process.env.LOCALAPPDATA, 'Programs', 'AI Shell');
   const executable = path.join(installDir, 'AI Shell.exe');
@@ -126,7 +130,7 @@ async function main() {
   const overlayEntries = [{
     id: 'ai-deploy-workbench', name: packageName,
     config: {
-      catalogDir: values['catalog-dir'] ? path.resolve(values['catalog-dir']) : path.join(stateDir, 'catalog'),
+      catalogDir,
       dataFile: path.join(stateDir, 'state.json'),
       eventsFile: path.join(stateDir, 'events.json'),
       entryWorkspacePath,
@@ -137,7 +141,22 @@ async function main() {
   if (values['preview-draft-id']) overlayEntries.push(...buildPreviewPresetOverrides());
   await writeFile(overlay, JSON.stringify(overlayEntries, null, 2) + '\n');
   const args = buildHostArgs({ cli, profile: values.profile, overlay, port: values.port, noOpen: values['no-open'] });
-  await run(executable, args, env);
+  const adminEnv = {
+    ...env,
+    SAC_ADMIN_PORT: values['admin-port'],
+    SAC_CATALOG_DIR: catalogDir,
+    SAC_WORKBENCH_WEB_URL: `http://127.0.0.1:${values.port}`
+  };
+  const adminChild = spawn(process.execPath, [path.join(pluginDir, 'admin.js')], {
+    env: adminEnv,
+    stdio: ['ignore', 'inherit', 'inherit'],
+    windowsHide: true
+  });
+  try {
+    await run(executable, args, env);
+  } finally {
+    adminChild.kill();
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

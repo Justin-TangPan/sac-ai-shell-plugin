@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createCatalog, defaultCatalogDir } from './catalog.js';
 
-const port = Number(process.env.SAC_ADMIN_PORT || 6000);
+const port = Number(process.env.SAC_ADMIN_PORT || 6001);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('SAC_ADMIN_PORT 须为 0–65535 的整数。');
 const workbenchWebOrigin = parseWorkbenchWebOrigin(process.env.SAC_WORKBENCH_WEB_URL || 'http://127.0.0.1:5000');
 const adminUsername = process.env.SAC_ADMIN_USERNAME || 'admin';
