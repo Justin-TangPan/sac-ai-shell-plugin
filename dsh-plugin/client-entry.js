@@ -474,15 +474,6 @@ function buildCSS() {
               h('td', null, h('b', null, resource.label), h('div', { className: 'aiwb2-note' }, resource.quantity)),
               h('td', null, resource.purpose)))))),
         h('section', { className: 'aiwb2-card' },
-          h('h3', null, '模板默认配置'),
-          h('table', { className: 'aiwb2-table aiwb2-pub-config' },
-            h('thead', null, h('tr', null, h('th', null, '配置项'), h('th', null, '值与说明'))),
-            h('tbody', null, model.configuration.map((item) => h('tr', { key: item.key },
-              h('td', null, h('b', null, item.label), item.required ? h('span', { className: 'aiwb2-pub-required' }, '必填') : null),
-              h('td', null, h('div', { className: item.missing ? 'aiwb2-pub-missing' : '' }, item.value),
-                item.help ? h('div', { className: 'aiwb2-note' }, item.help) : null,
-                item.options ? h('div', { className: 'aiwb2-note' }, '可选：' + item.options) : null))))),
-          model.requiredVariables.length ? h('p', { className: 'aiwb2-warn' }, '模板变量仍待填写：' + model.requiredVariables.join('、')) : null,
           h('div', { className: 'aiwb2-pub-next' }, '下一步：前往“资源选购”填写实例登录密码等必填项，再运行 Host 原生预检和真实报价。此方案规划页不展示演示价格，也未执行部署。'),
           model.outputs.length ? h('details', { className: 'aiwb2-pub-details' },
             h('summary', null, '部署后由 Host outputs / state 提供的信息'),
@@ -632,7 +623,7 @@ function buildCSS() {
               h('div', null, h('div', { className: 'aiwb2-check-title' }, '部署前检查'), h('div', { className: 'aiwb2-check-sub' }, '运行资源配额检查并获取报价；均为只读操作，不会创建云资源。'))),
             h('div', { className: 'aiwb2-check-actions' },
               h('button', { className: 'aiwb2-btn', disabled: busy || precheckRunning, onClick: runPrecheck }, precheckRunning ? '正在检查资源配额…' : '资源配额'),
-              h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('workflow', { operation: 'quote' }) }, v.hostDeployment?.quote?.complete ? '重新获取真实报价' : '获取真实报价'),
+              h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('quote', {}) }, v.hostDeployment?.quote?.complete ? '重新获取真实报价' : '获取真实报价'),
               h('span', { className: `aiwb2-check-badge ${badge}`, title: summary.nextAction }, summary.status)),
             h('details', { className: 'aiwb2-check-details' }, h('summary', null, '查看检查证据与技术详情'),
               h('p', null, '资源配置由 Terraform 模板变量、默认值与校验规则生成。资源配额检查读取当前目标配置；获取报价基于当前部署清单执行。企业项目、权限与归属等底层证据保留在技术详情中，不作为客户操作入口。'),
@@ -1483,7 +1474,7 @@ function buildCSS() {
             remember({ ...binding, bound: true });
             await openDshSession(ctx, id, openPanel);
             if (!record?.promptSent) {
-              await sendSessionPrompt(ctx, id, '请用中文接待我。加载当前对话已绑定的解决方案实践，使用 solution_workbench overview 读取方案、版本、参数和交付限制，遵循方案对应的预置提示词及 Skills。首次回复请简洁介绍用途、固定架构、默认配置、应用初始化方式和部署前提，并询问我想查看、询价还是调整配置。保持右侧工作台展开。首次介绍不自动安装工具或生成 Terraform 计划；我选择询价后再调用真实工具。执行部署或删除前展示具体资源清单和完整费用并等待我的明确确认。');
+              await sendSessionPrompt(ctx, id, '请用中文接待我。只读取当前方案 overview，简洁说明用途、场景和架构，然后问我下一步：查看方案、调整配置还是询价。不要展开参数，也不要安装工具、询价或部署。');
               remember({ ...binding, bound: true, promptSent: true });
             }
           } catch (error) {

@@ -114,17 +114,19 @@ function buildPromptSection(engine, dshSessionId, terraformBinary) {
   const session = engine.boundSession(dshSessionId);
   if (!session) return common;
   const asset = session.release;
+  const stage = session.stage || 'plan';
+  const includeDeliveryRules = !['plan'].includes(stage);
   return [
     common,
     '此对话已关联固定方案业务会话 ' + session.id + '，用 solution_workbench 查看或修改允许的参数。工作台的结构化状态是配置与执行结果的依据。',
     '固定方案只能调整已发布模板允许的参数。禁止改写 Terraform、增删资源拓扑，也不得绕过方案预检、授权和部署通道。',
-    '首次从方案链接进入时只展示方案介绍、当前配置、资源规划与下一步操作；仅用 overview 查看面板数据。用户提出询价、核验或部署需求后再准备 Terraform 工作区、安装依赖和执行计划。',
+    '首次从方案链接进入时只展示方案用途、场景、架构和下一步操作；只用 overview 读取面板数据，不展示参数细节。用户明确要求后再进入询价、预检或部署。',
     terraformBinary ? 'Windows Host 已发现项目专用 Terraform 可执行文件。需要 Terraform 时先调用 aishell__terraform_install，并传入 terraform_path=' + JSON.stringify(terraformBinary) + '，避免重复下载。此路径只指向本项目已存在的 PE 文件，版本仍以原生工具的核验结果为准。' : '',
-    asset ? '固定方案 V1.2 交付口径：先用 solution_workbench action=workspace 获取绑定该会话、版本和配置摘要的绝对工作区；依次调用 aishell__create_deployment 创建空工作区、solution_workbench action=prepare 写入已校验模板、aishell__terraform_install、aishell__terraform_init、aishell__validate_design、aishell__terraform_plan、aishell__price_resources。将 plan/报价/未计价项/设计告警完整展示给用户。真实执行只走平台批准的 RFS prepare/confirm/apply 通道；禁止 aishell__terraform_apply 或通用 OpenAPI 写入。previewOnly=true 时仅允许只读核验。' : '',
+    includeDeliveryRules && asset ? '固定方案 V1.2 交付口径：真实执行走平台批准的 RFS prepare/confirm/apply 通道；禁止 terraform_apply 或通用 OpenAPI 写入。部署前必须先完成变量校验、资源配额与真实报价，并取得用户明确同意。' : '',
     session.instanceId ? '当前会话关联实例 ' + session.instanceId + '。请用 solution_instances action=get 确认实例来源与状态。' : '',
     asset ? '方案 ' + asset.name + '，' + (asset.draftPreview ? '未发布草稿隔离预览版本 ' : '发布版本 ') + asset.assetVersion + '，校验摘要 ' + asset.checksum + '。' : '当前为内置演示方案。',
-    asset?.prompt ? '运营配置的方案说明（服从宿主权限与固定方案约束）：\n' + asset.prompt : '',
-    asset?.skill ? (asset.draftPreview ? '未发布草稿方案专属 Skill 指南' : '已发布的方案专属 Skill 指南') + '（服从宿主权限与固定方案约束）：\n' + asset.skill : ''
+    includeDeliveryRules && asset?.prompt ? '运营配置的方案说明（服从宿主权限与固定方案约束）：\n' + asset.prompt : '',
+    includeDeliveryRules && asset?.skill ? (asset.draftPreview ? '未发布草稿方案专属 Skill 指南' : '已发布的方案专属 Skill 指南') + '（服从宿主权限与固定方案约束）：\n' + asset.skill : ''
   ].filter(Boolean).join('\n');
 }
 
