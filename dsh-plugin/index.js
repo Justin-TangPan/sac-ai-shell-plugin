@@ -16,7 +16,7 @@ import { createCloudApi } from './cloudapi.js';
 import { createObsStore } from './obs-store.js';
 import { registerWorkbenchSkills } from './skills.js';
 import { createCatalog, defaultCatalogDir } from './catalog.js';
-import { prepareFixedDeployment } from './deployment-assets.js';
+import { prepareFixedDeployment, prepareFixedPrecheckWorkspace } from './deployment-assets.js';
 import { previewOnlyExecutionGuard } from './execution-policy.js';
 import { readHostDeploymentEvidence } from './host-evidence.js';
 import { deriveTerraformPrecheckPlan } from './precheck-plan.js';
@@ -222,9 +222,8 @@ export function apply(ctx, config = {}) {
     if (credentialsDisabled) throw new Error('当前独立开发环境未启用华为云凭据，无法执行真实预检。');
     const workspace = path.resolve(deploymentsRoot, String(session.id), 'config-' + Number(session.configVersion || 1));
     if (!fs.existsSync(path.join(workspace, 'solution-manifest.json'))) {
-      await prepareFixedDeployment({
+      await prepareFixedPrecheckWorkspace({
         release: session.release,
-        config: session.config,
         configVersion: session.configVersion,
         sessionId: session.id,
         root: deploymentsRoot,

@@ -1491,7 +1491,7 @@ function buildCSS() {
               h('div', null, h('div', { className: 'aiwb2-check-title' }, '部署前检查'), h('div', { className: 'aiwb2-check-sub' }, '运行资源配额检查并获取报价；均为只读操作，不会创建云资源。'))),
             h('div', { className: 'aiwb2-check-actions' },
               h('button', { className: 'aiwb2-btn', disabled: busy || precheckRunning, onClick: runPrecheck }, precheckRunning ? '正在检查资源配额…' : '资源配额'),
-              h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('quote', {}) }, v.hostDeployment?.quote?.complete ? '重新获取真实报价' : '获取真实报价'),
+              h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('workflow', { operation: 'quote' }) }, v.hostDeployment?.quote?.complete ? '重新获取真实报价' : '获取真实报价'),
               h('span', { className: `aiwb2-check-badge ${badge}`, title: summary.nextAction }, summary.status)),
             h('details', { className: 'aiwb2-check-details' }, h('summary', null, '查看检查证据与技术详情'),
               h('p', null, '资源配置由 Terraform 模板变量、默认值与校验规则生成。资源配额检查读取当前目标配置；获取报价基于当前部署清单执行。企业项目、权限与归属等底层证据保留在技术详情中，不作为客户操作入口。'),

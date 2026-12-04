@@ -15,7 +15,10 @@ function variablesText(release, config) {
     const value = config[name];
     const field = release.schema[name];
     if (!parameterValueAllowed(field, value)) throw new Error('配置缺失或超出固定模板白名单：' + name);
-    return [name, (field.type === 'text' || field.type === 'secret') ? value : release.parameterOptions[name].find((option) => String(option) === value)];
+    const option = Array.isArray(release.parameterOptions?.[name])
+      ? release.parameterOptions[name].find((item) => String(item) === value)
+      : value;
+    return [name, (field.type === 'text' || field.type === 'secret') ? value : option];
   }));
   return JSON.stringify(variables, null, 2);
 }
@@ -89,7 +92,7 @@ async function writeOnce(file, content, alteredMessage) {
 
 export async function prepareFixedDeployment({ release, config, configVersion, sessionId, root, catalogDir }) {
   if (!release || !/^[a-zA-Z0-9-]+$/.test(sessionId)) throw new Error('固定方案会话无效。');
-  const directory = path.join(root, sessionId, 'config-' + configVersion);
+  const directory = path.join(root, sessionId, 'config-' + Number(configVersion || 1));
   let snapshot;
   try { snapshot = JSON.parse(await readFile(path.join(directory, '.deployment.json'), 'utf8')); }
   catch { throw new Error('请先通过 AI Shell 原生 create_deployment 创建此工作区，再准备固定模板。'); }
@@ -113,8 +116,10 @@ export async function prepareFixedDeployment({ release, config, configVersion, s
     const value = config[name];
     const field = release.schema[name];
     if (!parameterValueAllowed(field, value)) throw new Error('配置缺失或超出固定模板白名单：' + name);
-    const options = release.parameterOptions[name];
-    const original = (field.type === 'text' || field.type === 'secret') ? value : options.find((option) => String(option) === value);
+    const options = release.parameterOptions?.[name];
+    const original = (field.type === 'text' || field.type === 'secret')
+      ? value
+      : (Array.isArray(options) ? options.find((option) => String(option) === value) : value);
     return [name, original];
   }));
   const variablesText = JSON.stringify(variables, null, 2);
@@ -133,4 +138,37 @@ export async function prepareFixedDeployment({ release, config, configVersion, s
   };
   await writeFile(path.join(directory, 'solution-manifest.json'), JSON.stringify(manifest, null, 2), { mode: 0o600 });
   return { directory, manifest, requiredVariables: release.plan.requiredVariables };
+}
+
+export async function prepareFixedPrecheckWorkspace({ release, configVersion, sessionId, root, catalogDir }) {
+  if (!release || !/^[a-zA-Z0-9-]+$/.test(sessionId)) throw new Error('固定方案会话无效。');
+  const directory = path.join(root, sessionId, 'config-' + configVersion);
+  let snapshot;
+  try { snapshot = JSON.parse(await readFile(path.join(directory, '.deployment.json'), 'utf8')); }
+  catch { throw new Error('请先通过 AI Shell 原生 create_deployment 创建此工作区，再执行资源配额检查。'); }
+  if (snapshot.created_with !== 'aishell-deploy' || typeof snapshot.status !== 'object') {
+    throw new Error('工作区不是由 AI Shell 原生 Terraform 工具创建的部署目录。');
+  }
+  const files = await readVerifiedTemplateFiles(release, createCatalogAssetFetcher({ dir: catalogDir }));
+  await mkdir(directory, { recursive: true });
+  for (const file of files) {
+    const destination = path.join(directory, file.name);
+    try {
+      const previous = await readFile(destination);
+      if (!previous.equals(file.contents)) throw new Error('工作区模板被改动，请重新创建部署草稿。');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      await writeFile(destination, file.contents, { flag: 'wx', mode: 0o600 });
+    }
+  }
+  const manifest = {
+    solutionId: release.id,
+    version: release.assetVersion,
+    checksum: release.checksum,
+    sessionId,
+    configVersion,
+    templateFiles: files.map((file) => file.name)
+  };
+  await writeFile(path.join(directory, 'solution-manifest.json'), JSON.stringify(manifest, null, 2), { mode: 0o600 });
+  return { directory, manifest };
 }
