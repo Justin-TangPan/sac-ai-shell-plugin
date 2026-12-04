@@ -134,6 +134,7 @@ async function main() {
       dataFile: path.join(stateDir, 'state.json'),
       eventsFile: path.join(stateDir, 'events.json'),
       entryWorkspacePath,
+      mode: values['enable-cloud'] ? 'real' : 'mock',
       credentialsDisabled: !values['enable-cloud'],
       draftPreview: values['preview-draft-id'] ? { id: values['preview-draft-id'], revision: Number(values['preview-draft-revision']) } : null
     }

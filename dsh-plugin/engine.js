@@ -780,7 +780,6 @@ export function createEngine(options = {}) {
     async quote({ sessionId } = {}) {
       const c = sessionId ? getConv(sessionId) : ensureSession();
       if (!c || c.deleted) return fail('SESSION_NOT_FOUND', '会话不存在或已删除');
-      if (c.release) return fail('QUOTE_ADAPTER_REQUIRED', '固定方案通过当前 AI 对话执行 Host plan 和 price_resources 真实询价；面板展示已核验的 Host 报价。', viewOf(c));
       const configVersion = c.configVersion;
       if (locked(c)) return fail('CONFIG_LOCKED', '当前方案已提交部署或部署成功，无需询价');
       const d = designOf(c);
@@ -790,16 +789,24 @@ export function createEngine(options = {}) {
       if (existing && !!existing.real === isReal() && existing.configFingerprint === fp) {
         return { ok: true, payload: { view: viewOf(c), note: '已有有效报价（同配置），无需重复询价' } };
       }
+      if (c.release && !isReal()) {
+        return fail('QUOTE_ADAPTER_REQUIRED', '当前方案需要通过当前 AI 对话执行 Host plan 和 price_resources 真实询价；面板直接询价渠道尚未启用真实报价。', viewOf(c));
+      }
       let q;
       // —— 真实模式（mode='real'）：必须经 adapters.bssQuote 获取真实报价；失败明确报错，不回落模拟 ——
       const adapters = realAdapters();
       if (adapters) {
         if (!adapters.bssQuote) return fail('REAL_ADAPTER_MISSING', '真实模式缺少询价适配器（bssQuote）：请在插件 config 中配置 mode=real 并确保适配器已注册');
-        const bssItems = (d ? d.resources : [
-          { type: 'ecs', name: `Flexus ${c.config.spec}`, spec: c.config.spec, count: 1 },
-          { type: 'evs', name: `EVS ${c.config.disk}GB`, spec: `${c.config.disk}G`, count: 1 },
-          { type: 'eip', name: `EIP ${c.config.band}M`, spec: `${c.config.band}M`, count: 1 }
-        ]).map((r) => ({ type: r.type, name: r.name, spec: r.spec, count: r.count, region: c.config.region || (d && d.region), billing: c.config.billing || '包年包月', term: Number(c.config.term) || 1 }));
+        const bssItems = c.release ? [
+          { type: 'ecs', name: '云服务器', spec: c.config.ecs_flavor || '', count: 1 },
+          { type: 'evs', name: '系统盘', spec: `${c.config.system_disk_size || 100}G`, count: 1 },
+          { type: 'eip', name: 'EIP', spec: `${c.config.bandwidth_size || 300}M`, count: 1 }
+        ].map((r) => ({ ...r, region: c.release.region || 'cn-north-4', billing: c.config.charging_mode || 'postPaid', term: Number(c.config.charging_period) || 1 }))
+          : (d ? d.resources : [
+            { type: 'ecs', name: `Flexus ${c.config.spec}`, spec: c.config.spec, count: 1 },
+            { type: 'evs', name: `EVS ${c.config.disk}GB`, spec: `${c.config.disk}G`, count: 1 },
+            { type: 'eip', name: `EIP ${c.config.band}M`, spec: `${c.config.band}M`, count: 1 }
+          ]).map((r) => ({ type: r.type, name: r.name, spec: r.spec, count: r.count, region: c.config.region || (d && d.region), billing: c.config.billing || '包年包月', term: Number(c.config.term) || 1 }));
         const real = await adapters.bssQuote({ items: bssItems });
         if (c.deleted || c.configVersion !== configVersion || designOf(c) !== d) {
           return fail('QUOTE_STALE', '询价期间配置已变更，请重新询价。', viewOf(c));

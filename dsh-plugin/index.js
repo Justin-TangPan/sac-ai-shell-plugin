@@ -221,6 +221,16 @@ export function apply(ctx, config = {}) {
   const runFixedPrechecks = async ({ session, epsAcknowledged }) => {
     if (credentialsDisabled) throw new Error('当前独立开发环境未启用华为云凭据，无法执行真实预检。');
     const workspace = path.resolve(deploymentsRoot, String(session.id), 'config-' + Number(session.configVersion || 1));
+    if (!fs.existsSync(path.join(workspace, 'solution-manifest.json'))) {
+      await prepareFixedDeployment({
+        release: session.release,
+        config: session.config,
+        configVersion: session.configVersion,
+        sessionId: session.id,
+        root: deploymentsRoot,
+        catalogDir: cfg.catalogDir
+      });
+    }
     const derived = await deriveTerraformPrecheckPlan({ workspace, release: session.release, config: session.config });
     let authResultPromise;
     const resolveAuth = () => {
@@ -244,9 +254,8 @@ export function apply(ctx, config = {}) {
         summary: { region: derived.region, resourceTypes: Object.entries(derived.plan).filter(([, value]) => value && typeof value === 'object' && 'count' in value).map(([key, value]) => `${key}:${value.count}`) },
         evidence: { checked_at: new Date().toISOString(), api: 'verified Terraform HCL parser' } });
     }
-    const dir = path.resolve(deploymentsRoot, String(session.id), 'config-' + Number(session.configVersion || 1));
-    fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, 'prechecks.json');
+    fs.mkdirSync(workspace, { recursive: true });
+    const file = path.join(workspace, 'prechecks.json');
     const doc = {
       precheck_version: 1,
       session_id: session.id, solution_id: session.release.id, release_version: session.release.version,
