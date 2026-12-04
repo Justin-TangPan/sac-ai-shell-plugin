@@ -139,6 +139,13 @@ async function main() {
       draftPreview: values['preview-draft-id'] ? { id: values['preview-draft-id'], revision: Number(values['preview-draft-revision']) } : null
     }
   }];
+  overlayEntries.push({
+    id: 'connection',
+    name: '@deepseek-ai/dsh-client-connection',
+    config: {
+      proxyAuth: true
+    }
+  });
   if (values['preview-draft-id']) overlayEntries.push(...buildPreviewPresetOverrides());
   await writeFile(overlay, JSON.stringify(overlayEntries, null, 2) + '\n');
   const args = buildHostArgs({ cli, profile: values.profile, overlay, port: values.port, noOpen: values['no-open'] });
