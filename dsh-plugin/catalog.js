@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import hcl from 'hcl2-parser';
-import { createCatalogAssetFetcher, parseManagedTemplateUrl } from './managed-assets.js';
+import { createCatalogAssetFetcher, importManagedTemplate, parseManagedTemplateUrl } from './managed-assets.js';
 import { fieldLabel, fieldHelp } from './parameter-schema.js';
 
 const maxBytes = 8 * 1024 * 1024;
@@ -49,6 +49,18 @@ function httpsUrl(value, field) {
   return url;
 }
 
+function managedOrHttpsUrl(value, field) {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'string') throw new Error(field + ' 字段须为文本。');
+  const url = value.trim();
+  if (!url) return '';
+  if (url.startsWith('catalog://')) {
+    parseManagedTemplateUrl(url);
+    return url;
+  }
+  return httpsUrl(url, field);
+}
+
 function visibilityOf(value) {
   if (value == null) return 'internal_test';
   if (!['internal_test', 'public'].includes(value)) throw new Error('visibility 字段须为 internal_test 或 public。');
@@ -64,7 +76,7 @@ function regionsOf(value) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(field + ' 字段须为对象。');
     const region = strictText(item.region, 32, field + '.region');
     if (!regionId.test(region)) throw new Error(field + '.region 须为有效区域 ID，例如 cn-north-4。');
-    const templateUrl = httpsUrl(item.templateUrl, field + '.templateUrl');
+    const templateUrl = managedOrHttpsUrl(item.templateUrl, field + '.templateUrl');
     const checksum = strictText(item.checksum, 64, field + '.checksum').toLowerCase();
     if (!templateUrl || !checksum) throw new Error(field + ' 须包含区域、模板地址和 SHA-256。');
     return { region, templateUrl, checksum };
@@ -142,6 +154,11 @@ const HERMES_ECS_PASSWORD_PARAMETER = Object.freeze({ type: 'secret', required: 
 const HERMES_LEGACY_LOGIN_SECTION_START = '### 登录方式';
 
 const HERMES_LEGACY_MARKERS = /keypair_name|key_pair|keypair|SSH 密钥|密钥对/;
+const LIGHT_REGION = 'cn-north-4';
+const LIGHT_COMMON_VARIABLES = [
+  'ecs_name', 'ecs_flavor_id', 'ecs_password', 'system_disk_size', 'eip_size',
+  'charging_mode', 'charging_period'
+];
 
 function replaceHermesText(text, pairs) {
   let value = text;
@@ -244,6 +261,85 @@ function normalize(draft) {
   };
   if (!asset.name) throw new Error('请填写方案名称。');
   return asset;
+}
+
+function lightSolutionId(name) {
+  const slug = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const suffix = hash(name).slice(0, 8);
+  const stem = slug.length >= 2 ? slug.slice(0, 47) : 'solution';
+  return `${stem}-${suffix}`;
+}
+
+function nextSemver(value) {
+  const match = String(value || '').match(/^(\d+)\.(\d+)\.(\d+)$/);
+  if (!match) return '1.0.0';
+  return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
+}
+
+function templateDefinitions(files) {
+  const variables = new Map();
+  const outputs = new Set();
+  for (const [name, contents] of files) {
+    const doc = parseTerraformFile(name, contents);
+    for (const [key, value] of blocks(doc.variable)) add(variables, key, value);
+    for (const [key] of blocks(doc.output)) outputs.add(key);
+  }
+  return { variables, outputs: [...outputs] };
+}
+
+function preferredOutput(outputs) {
+  if (!outputs.length) return 'none';
+  const preferred = outputs.find((name) => /url|address|endpoint|domain|ip|entry|access/i.test(name));
+  return preferred || outputs.sort()[0];
+}
+
+function lightUserVariables(variables, epsVar) {
+  const selected = new Set();
+  for (const name of LIGHT_COMMON_VARIABLES) {
+    if (variables.has(name)) selected.add(name);
+  }
+  for (const [name, variable] of variables) {
+    if (name !== epsVar && !own(variable, 'default')) selected.add(name);
+  }
+  return [...selected];
+}
+
+function lightDefaults(name, prompt, output) {
+  const delivery = {
+    nodeMapping: [],
+    stateMapping: {},
+    healthCheck: { enabled: false, type: '', urlTemplate: '' },
+    exceptionPolicy: {},
+    capability: { monitor: false, logs: false, resize: false, uninstall: true },
+    supportTicket: ''
+  };
+  return {
+    app: name,
+    category: '固定方案',
+    description: `由轻量注册接入的 ${name} 固定方案。`,
+    usage: output === 'none'
+      ? '部署完成后，请按 Terraform Outputs 与实例访问方式使用应用。'
+      : `部署完成后，通过 Terraform Output「${output}」访问应用。`,
+    prompt,
+    skill: `${name} 是固定 Terraform 方案。区域固定 ${LIGHT_REGION}；访问地址以 Terraform Outputs 为准。`,
+    epsVar: 'none',
+    previewOnly: false,
+    presetPrompts: [{
+      id: 'start',
+      label: '开始使用',
+      prompt,
+      stages: ['plan', 'select', 'deliver', 'use', 'ops']
+    }],
+    owner: 'solution-practice',
+    detailUrl: '',
+    docs: '',
+    visibility: 'public',
+    recommended: false,
+    changelog: `轻量注册 ${name}`,
+    entryParams: '',
+    bom: [],
+    delivery
+  };
 }
 
 function checkedUrl(raw) {
@@ -602,7 +698,7 @@ export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = nu
   const appendAudit = (row, action, operator, version, checksum, extra = {}) => {
     row.audit.push({ action, operator, version, checksum, at: new Date().toISOString(), ...extra });
   };
-  return {
+  const catalog = {
     list: async () => Object.values(await read()),
     listPublished: async () => Object.values(await read()).flatMap((row) => {
       const release = row.activeVersion && row.releases?.[row.activeVersion];
@@ -715,8 +811,59 @@ export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = nu
       if (!asset) return null;
       const parsed = await verifyTemplate(asset, fetcher);
       return { ...asset, ...parsed };
+    },
+    registerLight: async ({ name, prompt, templateName, templateBytes }) => {
+      const solutionName = strictText(name, 160, 'name');
+      if (!solutionName) throw new Error('请填写方案名称。');
+      const solutionPrompt = strictText(prompt, 1000, 'prompt');
+      if (!solutionPrompt) throw new Error('请填写预置提示词。');
+      const solutionTemplateName = strictText(templateName, 128, 'templateName');
+      if (!(templateBytes instanceof Uint8Array) || !templateBytes.length) {
+        throw new Error('请上传 Terraform 模板文件。');
+      }
+
+      const bytes = Buffer.from(templateBytes);
+      const checksum = hash(bytes);
+      const id = lightSolutionId(solutionName);
+      const currentCatalog = await read();
+      const existing = own(currentCatalog, id) && currentCatalog[id];
+      if (existing?.activeVersion) {
+        const active = existing.releases?.[existing.activeVersion];
+        if (active?.checksum === checksum && active?.prompt === solutionPrompt) return existing;
+      }
+
+      const files = filesOf(
+        new URL('https://light-registration.invalid/' + encodeURIComponent(solutionTemplateName)),
+        bytes,
+      );
+      const { variables, outputs } = templateDefinitions(files);
+      const epsVar = variables.has('enterprise_project_id') ? 'enterprise_project_id' : 'none';
+      const output = preferredOutput(outputs);
+      const version = nextSemver(existing?.activeVersion || existing?.draft?.version);
+      const maxDisplayOrder = Math.max(0, ...Object.values(currentCatalog)
+        .map((row) => Number(row.draft?.displayOrder ?? 0)));
+      const draft = {
+        id,
+        version,
+        name: solutionName,
+        ...lightDefaults(solutionName, solutionPrompt, output),
+        output,
+        userVariables: lightUserVariables(variables, epsVar),
+        regions: [{ region: LIGHT_REGION, templateUrl: '', checksum: '' }],
+        displayOrder: maxDisplayOrder >= 9999 ? 0 : maxDisplayOrder + 1,
+      };
+      draft.epsVar = epsVar;
+      parseTemplateFiles(files, draft);
+
+      const managed = await importManagedTemplate({ dir, name: solutionTemplateName, bytes });
+      draft.templateUrl = managed.templateUrl;
+      draft.checksum = managed.checksum;
+      draft.regions = [{ region: LIGHT_REGION, templateUrl: managed.templateUrl, checksum: managed.checksum }];
+      await catalog.save(draft);
+      return catalog.publish(id, 'admin');
     }
   };
+  return catalog;
 }
 
 export const defaultCatalogDir = () => path.join(os.homedir(), '.aishell', 'solution-catalog');

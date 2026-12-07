@@ -79,6 +79,24 @@ test('operator publishes a validated draft directly', { timeout: 8000 }, async (
   assert.equal(listed.rows[0].entryLinks.web, 'https://workbench.example.test/deploy?' + query);
 });
 
+test('operator registers a managed solution from name, prompt, and template', { timeout: 8000 }, async (t) => {
+  const request = await startAdmin(t, 'https://workbench.example.test');
+  const response = await request('register', admin, {
+    name: '轻量 VPC',
+    prompt: '请介绍方案并引导配置。',
+    template: { name: 'main.tf.json', contentBase64: Buffer.from(template).toString('base64') }
+  });
+  assert.equal(response.status, 200);
+  const row = await response.json();
+  assert.match(row.id, /^(?:solution|vpc)-[a-f0-9]{8}$/);
+  assert.equal(row.activeVersion, '1.0.0');
+  assert.equal(row.draftStatus, 'published');
+  assert.match(row.draft.templateUrl, /^catalog:\/\/sha256\//);
+  assert.equal(row.entryLinks.regionLinks[0].region, 'cn-north-4');
+  const listed = await (await request('catalog', admin)).json();
+  assert.equal(listed.rows.find((entry) => entry.id === row.id).activeVersion, '1.0.0');
+});
+
 test('relative customer entry becomes available after direct publication', { timeout: 8000 }, async (t) => {
   const request = await startAdmin(t);
   assert.equal((await request('save', admin, draft)).status, 200);
