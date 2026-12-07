@@ -1,0 +1,51 @@
+{
+  "isolatedTest": {
+    "revision": 1,
+    "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "evidenceChecksum": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "runId": "fixture-run-0001",
+    "result": "pass"
+  },
+  "rfsEvents": [
+    {
+      "eventId": "event-0001",
+      "address": "huaweicloud_vpc.vpc",
+      "node": "vpc",
+      "status": "succeeded",
+      "timestamp": "2026-12-02T00:00:00Z"
+    }
+  ],
+  "healthCheck": {
+    "address": "http://127.0.0.1:9119/",
+    "strategy": "http",
+    "status": "pass",
+    "checkedAt": "2026-12-02T00:00:00Z",
+    "check": {
+      "status": 200
+    }
+  },
+  "hostConsent": {
+    "releaseVersion": "1.0.4",
+    "paramsHash": "fixture-params-hash",
+    "quoteId": "fixture-quote-id",
+    "planDigest": "fixture-plan-digest",
+    "expiresAt": "2026-12-02T00:10:00Z",
+    "result": "allowed"
+  },
+  "epsEvidence": {
+    "requestedAt": "2026-12-02T00:00:00Z",
+    "headers": {
+      "X-Domain-Id": "domain-test-0001"
+    }
+  },
+  "flavorEvidence": {
+    "requestedAt": "2026-12-02T00:00:00Z",
+    "flavorId": "x1.2u.4g"
+  },
+  "cidrEvidence": {
+    "requestedAt": "2026-12-02T00:00:00Z",
+    "plannedCidrs": [
+      "172.16.0.0/16"
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Solutions Practice",
+    "description": "Huawei Cloud Solutions Practice workbench (P0 fixed solutions): branded customer workbench with management console (My Solutions), five-stage delivery panel, AI assistant, instance management, enterprise project association, and V2.6 business events. Adds solution_workbench / solution_deploy / solution_instances / solution_design / solution_panel tools.",
+    "detail": "docs/DETAIL.md"
+  }
+}
