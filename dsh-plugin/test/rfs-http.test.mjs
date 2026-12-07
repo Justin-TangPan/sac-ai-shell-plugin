@@ -100,3 +100,55 @@ test('RFS HTTP client rejects non-success status without fabricating data', asyn
   assert.equal(result.error.code, 'RFS_HTTP_ERROR');
   assert.equal(result.error.status, 400);
 });
+
+test('RFS HTTP client retries transient transport and server failures', async () => {
+  const calls = [];
+  const transport = async (url, request) => {
+    calls.push({ url, request });
+    if (calls.length === 1) throw new Error('temporary network failure');
+    if (calls.length === 2) return { status: 503, json: null };
+    return { status: 200, json: { status: 'DEPLOYMENT_COMPLETE' } };
+  };
+  const client = createRfsHttpClient({
+    endpoint,
+    projectId,
+    transport,
+    retryDelayMs: 0
+  });
+  const result = await client.getStackMetadata({
+    stackName: 'demo-stack',
+    stackId: 'stack-1',
+    clientRequestId: 'request-id-retry'
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.data.status, 'DEPLOYMENT_COMPLETE');
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].request.headers['Client-Request-Id'], 'request-id-retry');
+  assert.equal(calls[2].request.headers['Client-Request-Id'], 'request-id-retry');
+});
+
+test('RFS HTTP client does not retry deterministic failures', async () => {
+  let calls = 0;
+  const transport = async () => {
+    calls++;
+    return { status: 403, json: { error_code: 'ACCESS_DENIED' } };
+  };
+  const client = createRfsHttpClient({ endpoint, projectId, transport, retryDelayMs: 0 });
+  const result = await client.getStackMetadata({ stackName: 'demo-stack', stackId: 'stack-1', clientRequestId: 'request-id-denied' });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.status, 403);
+  assert.equal(calls, 1);
+});
+
+test('RFS HTTP client surfaces ambiguous POST transport failures for reconciliation', async () => {
+  let calls = 0;
+  const transport = async () => {
+    calls++;
+    throw new Error('connection lost after dispatch');
+  };
+  const client = createRfsHttpClient({ endpoint, projectId, transport, retryDelayMs: 0 });
+  const result = await client.createStack({ stackName: 'demo-stack', clientRequestId: 'request-id-create' });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'RFS_TRANSPORT_ERROR');
+  assert.equal(calls, 1);
+});

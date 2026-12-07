@@ -32,12 +32,37 @@ const successStatuses = {
   deleteStack: [202]
 };
 
-export function createRfsHttpClient({ endpoint, projectId, transport = globalThis.fetch }) {
+export function createRfsHttpClient({
+  endpoint,
+  projectId,
+  transport = globalThis.fetch,
+  retryAttempts = 3,
+  retryDelayMs = 250
+} = {}) {
   if (!endpoint || !projectId || typeof transport !== 'function') {
     throw new Error('RFS HTTP client requires endpoint, projectId and a transport function.');
   }
 
+  const transientStatuses = new Set([408, 429, 500, 502, 503, 504]);
+
+  const isRetryable = (result, method) => result.error.code === 'RFS_TRANSPORT_ERROR'
+    ? method !== 'POST'
+    : transientStatuses.has(result.error.status);
+
   const invoke = async (operation, url, request) => {
+    let lastResult;
+    for (let attempt = 0; attempt < retryAttempts; attempt++) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+      const result = await invokeOnce(operation, url, request);
+      if (result.ok || !isRetryable(result, request.method || 'GET')) {
+        return result;
+      }
+      lastResult = result;
+    }
+    return lastResult;
+  };
+
+  const invokeOnce = async (operation, url, request) => {
     let response;
     try {
       response = await transport(url, {

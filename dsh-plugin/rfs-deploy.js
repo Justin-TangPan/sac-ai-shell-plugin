@@ -11,6 +11,12 @@ const safeStackPrefix = (value) => String(value || 'solution')
   .replace(/^-+|-+$/g, '')
   .slice(0, 40) || 'solution';
 
+const transientStatuses = new Set([408, 429, 500, 502, 503, 504]);
+
+const isTransientRfsError = (result) => !result.ok && (
+  result.error?.code === 'RFS_TRANSPORT_ERROR' || transientStatuses.has(result.error?.status)
+);
+
 function varsStructureOf(session) {
   const schema = session.release?.schema || {};
   return Object.entries(session.config || {})
@@ -75,7 +81,16 @@ function evidenceOf({ session, stackId, stackName, taskId, resources, outputs, d
   };
 }
 
-export async function runRfsDeployment({ engine, session, catalogDir, projectId, getCredentials, fetchImpl = globalThis.fetch }) {
+export async function runRfsDeployment({
+  engine,
+  session,
+  catalogDir,
+  projectId,
+  getCredentials,
+  fetchImpl = globalThis.fetch,
+  bridge: providedBridge = null,
+  sleepImpl = sleep
+}) {
   if (!session?.release) throw new Error('当前会话未绑定已发布固定方案。');
   const secretMissing = missingSecretError(session);
   if (secretMissing) throw secretMissing;
@@ -89,7 +104,7 @@ export async function runRfsDeployment({ engine, session, catalogDir, projectId,
 
   const stackName = `${safeStackPrefix(session.release.id)}-${Date.now().toString(36)}`;
   const executionPlanName = `${stackName}-plan`;
-  const bridge = createRfsBridge({ endpoint, projectId, getCredentials, fetchImpl });
+  const bridge = providedBridge ?? createRfsBridge({ endpoint, projectId, getCredentials, fetchImpl });
   const varsStructure = varsStructureOf(session);
 
   const created = await bridge.createStack({
@@ -109,7 +124,7 @@ export async function runRfsDeployment({ engine, session, catalogDir, projectId,
 
   let planStatus = null;
   for (let attempt = 0; attempt < 120; attempt++) {
-    await sleep(2000);
+    await sleepImpl(2000);
     const metadata = await bridge.getExecutionPlanMetadata({
       stackName,
       executionPlanName,
@@ -117,7 +132,12 @@ export async function runRfsDeployment({ engine, session, catalogDir, projectId,
       executionPlanId: planned.data.execution_plan_id,
       clientRequestId: randomUUID()
     });
-    if (!metadata.ok) throw new Error(`GetExecutionPlanMetadata failed: ${metadata.error?.message || `HTTP ${metadata.error?.status}`}`);
+    if (!metadata.ok) {
+      if (!isTransientRfsError(metadata)) {
+        throw new Error(`GetExecutionPlanMetadata failed: ${metadata.error?.message || `HTTP ${metadata.error?.status}`}`);
+      }
+      continue;
+    }
     planStatus = metadata.data.status;
     if (planStatus === 'AVAILABLE' || planStatus === 'CREATION_FAILED') break;
   }
@@ -134,13 +154,18 @@ export async function runRfsDeployment({ engine, session, catalogDir, projectId,
 
   let stackStatus = null;
   for (let attempt = 0; attempt < 180; attempt++) {
-    await sleep(5000);
+    await sleepImpl(5000);
     const metadata = await bridge.getStackMetadata({
       stackName,
       stackId: created.data.stack_id,
       clientRequestId: randomUUID()
     });
-    if (!metadata.ok) throw new Error(`GetStackMetadata failed: ${metadata.error?.message || `HTTP ${metadata.error?.status}`}`);
+    if (!metadata.ok) {
+      if (!isTransientRfsError(metadata)) {
+        throw new Error(`GetStackMetadata failed: ${metadata.error?.message || `HTTP ${metadata.error?.status}`}`);
+      }
+      continue;
+    }
     stackStatus = metadata.data.status;
     if (/DEPLOYMENT_(COMPLETE|FAILED)$/.test(stackStatus)) break;
   }
@@ -178,7 +203,15 @@ export async function runRfsDeployment({ engine, session, catalogDir, projectId,
   };
 }
 
-export async function runRfsCleanup({ engine, session, projectId, getCredentials, fetchImpl = globalThis.fetch }) {
+export async function runRfsCleanup({
+  engine,
+  session,
+  projectId,
+  getCredentials,
+  fetchImpl = globalThis.fetch,
+  bridge: providedBridge = null,
+  sleepImpl = sleep
+}) {
   if (!session?.release) throw new Error('当前会话未绑定已发布固定方案。');
   const instanceId = session.instanceId;
   if (!instanceId) throw new Error('当前会话尚未完成 RFS 部署，无法一键清理。');
@@ -187,7 +220,7 @@ export async function runRfsCleanup({ engine, session, projectId, getCredentials
   if (!instance?.stackId) throw new Error('当前实例缺少 RFS 资源栈 ID，无法一键清理。');
 
   const region = session.release.region || 'cn-north-4';
-  const bridge = createRfsBridge({ endpoint: endpointOf(region), projectId, getCredentials, fetchImpl });
+  const bridge = providedBridge ?? createRfsBridge({ endpoint: endpointOf(region), projectId, getCredentials, fetchImpl });
   const deleted = await bridge.deleteStack({
     stackName: instance.stackName || instance.stackId,
     stackId: instance.stackId,
@@ -197,15 +230,21 @@ export async function runRfsCleanup({ engine, session, projectId, getCredentials
 
   let finalStatus = 'DELETION_IN_PROGRESS';
   for (let attempt = 0; attempt < 120; attempt++) {
-    await sleep(5000);
+    await sleepImpl(5000);
     const metadata = await bridge.getStackMetadata({
       stackName: instance.stackName || instance.stackId,
       stackId: instance.stackId,
       clientRequestId: randomUUID()
     });
     if (!metadata.ok) {
-      finalStatus = 'DELETION_COMPLETE';
-      break;
+      if (metadata.error?.status === 404) {
+        finalStatus = 'DELETION_COMPLETE';
+        break;
+      }
+      if (!isTransientRfsError(metadata)) {
+        throw new Error(`GetStackMetadata failed: ${metadata.error?.message || `HTTP ${metadata.error?.status}`}`);
+      }
+      continue;
     }
     finalStatus = metadata.data.status;
     if (/DELETION_(COMPLETE|FAILED)$/.test(finalStatus)) break;

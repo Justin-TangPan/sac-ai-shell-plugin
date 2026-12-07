@@ -79,9 +79,17 @@ export function createSignedRfsTransport({ getCredentials, fetchImpl = globalThi
   };
 }
 
-export function createRfsBridge({ endpoint, projectId, getCredentials, fetchImpl = globalThis.fetch, now = () => new Date() }) {
+export function createRfsBridge({
+  endpoint,
+  projectId,
+  getCredentials,
+  fetchImpl = globalThis.fetch,
+  now = () => new Date(),
+  retryAttempts,
+  retryDelayMs
+}) {
   const transport = createSignedRfsTransport({ getCredentials, fetchImpl, now });
-  const client = createRfsHttpClient({ endpoint, projectId, transport });
+  const client = createRfsHttpClient({ endpoint, projectId, transport, retryAttempts, retryDelayMs });
 
   return {
     client,
