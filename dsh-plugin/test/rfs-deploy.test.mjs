@@ -44,8 +44,12 @@ test('RFS deployment retries transient polling failures before registering the i
     executionPlan: [transient('plan metadata timeout'), { ok: true, data: { status: 'AVAILABLE' } }],
     stack: [serverError(), { ok: true, data: { status: 'DEPLOYMENT_COMPLETE' } }]
   };
+  let createStackOptions = null;
   const bridge = {
-    createStack: async () => ({ ok: true, data: { stack_id: 'stack-1' } }),
+    createStack: async (options) => {
+      createStackOptions = options;
+      return { ok: true, data: { stack_id: 'stack-1' } };
+    },
     createExecutionPlan: async () => ({ ok: true, data: { execution_plan_id: 'plan-1' } }),
     applyExecutionPlan: async () => ({ ok: true, data: { deployment_id: 'deployment-1' } }),
     getExecutionPlanMetadata: async () => metadata.executionPlan.shift(),
@@ -69,6 +73,7 @@ test('RFS deployment retries transient polling failures before registering the i
   assert.equal(metadata.stack.length, 0);
   assert.equal(syncedEvidence.length, 1);
   assert.equal(syncedEvidence[0].deployment.stackId, 'stack-1');
+  assert.equal(createStackOptions.description, '解决方案控制台');
 });
 
 test('RFS cleanup waits through transient metadata failures before marking deletion complete', async () => {

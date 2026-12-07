@@ -109,6 +109,7 @@ export async function runRfsDeployment({
 
   const created = await bridge.createStack({
     stackName,
+    description: '解决方案控制台',
     clientRequestId: randomUUID()
   });
   if (!created.ok) throw new Error(`CreateStack failed: ${created.error?.message || `HTTP ${created.error?.status}`}`);

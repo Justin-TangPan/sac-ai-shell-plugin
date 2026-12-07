@@ -21,6 +21,39 @@ function run(executable, args, env, stdio = 'inherit') {
   });
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function runSupervised({ label, delayMs = 3000 }, start) {
+  while (true) {
+    try {
+      await start();
+    } catch (error) {
+      console.error(`[${label}] ${error.message}`);
+    }
+    await sleep(delayMs);
+  }
+}
+
+function startSupervisedChild({ label, delayMs = 3000 }, startChild) {
+  let child;
+  let stopped = false;
+  const start = () => {
+    child = startChild();
+    child.once('exit', onExit);
+  };
+  const onExit = async () => {
+    if (stopped) return;
+    console.error(`[${label}] 进程退出，${Math.ceil(delayMs / 1000)} 秒后自动重启。`);
+    await sleep(delayMs);
+    if (!stopped) start();
+  };
+  start();
+  return () => {
+    stopped = true;
+    child?.kill();
+  };
+}
+
 export async function configurePluginDependency(profileDir) {
   const manifestFile = path.join(profileDir, 'package.json');
   const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
@@ -159,16 +192,15 @@ async function main() {
     SAC_CATALOG_DIR: catalogDir,
     SAC_WORKBENCH_WEB_URL: `http://127.0.0.1:${values.port}`
   };
-  const adminChild = spawn(process.execPath, [path.join(pluginDir, 'admin.js')], {
+  let stopAdmin = null;
+  process.once('SIGINT', () => stopAdmin?.());
+  process.once('SIGTERM', () => stopAdmin?.());
+  stopAdmin = startSupervisedChild({ label: 'sac-admin' }, () => spawn(process.execPath, [path.join(pluginDir, 'admin.js')], {
     env: adminEnv,
     stdio: ['ignore', 'inherit', 'inherit'],
     windowsHide: true
-  });
-  try {
-    await run(executable, args, env);
-  } finally {
-    adminChild.kill();
-  }
+  }));
+  await runSupervised({ label: 'sac-web' }, () => run(executable, args, env));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
