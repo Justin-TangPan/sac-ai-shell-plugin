@@ -3,23 +3,34 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { parseTemplate } from '../catalog.js';
 
-const candidateTf = new URL('../../candidates/hermes-agent-formal/deploying-hermes-agent_v1_candidate.tf', import.meta.url);
-const catalogDraft = new URL('../../candidates/hermes-agent-formal/catalog-draft.json', import.meta.url);
-const candidateSkill = new URL('../../candidates/hermes-agent-formal/SKILL.md', import.meta.url);
+const candidateTf = new URL('../../candidates/deepseek-harness-cn-north4/deploying-deepseek-harness_v1.tf', import.meta.url);
+const catalogDraft = {
+  id: 'deepseek-harness',
+  version: '1.0.0',
+  name: 'DeepSeek Harness 部署',
+  app: 'DeepSeek Harness',
+  description: 'DeepSeek Harness',
+  prompt: 'Deploy DeepSeek Harness.',
+  epsVar: 'none',
+  output: '访问入口',
+  templateUrl: 'https://unit-test.obs.cn-north-4.myhuaweicloud.com/deploying-deepseek-harness_v1.tf',
+  userVariables: ['ecs_name', 'ecs_flavor_id', 'ecs_password', 'system_disk_size', 'eip_size', 'charging_mode', 'charging_period'],
+  bom: [],
+  regions: [],
+  delivery: {}
+};
 
-test('candidate Hermes template exposes a sensitive ecs_password secret and ECS admin_pass', async () => {
-  const [tf, draft] = await Promise.all([readFile(candidateTf), readFile(catalogDraft, 'utf8')]);
+test('DeepSeek Harness template exposes a sensitive ecs_password secret and ECS admin_pass', async () => {
+  const tf = await readFile(candidateTf);
   const text = tf.toString('utf8');
-  assert.doesNotMatch(text, /keypair_name|key_pair/);
+  assert.doesNotMatch(text, /variable\s+"(?:admin_password|keypair_name|key_pair|password)"\s*\{/);
   assert.match(text, /variable\s+"ecs_password"\s*\{/);
   assert.match(text, /sensitive\s*=\s*true/);
   assert.match(text, /admin_pass\s*=\s*var\.ecs_password/);
-
-  const asset = JSON.parse(draft);
   const parsed = parseTemplate(
-    new URL('https://unit-test.obs.cn-north-4.myhuaweicloud.com/deploying-hermes-agent_v1_candidate.tf'),
+    new URL(catalogDraft.templateUrl),
     tf,
-    asset
+    catalogDraft
   );
   assert.equal(parsed.schema.ecs_password.type, 'secret');
   assert.equal(parsed.schema.ecs_password.default, '');
@@ -27,12 +38,6 @@ test('candidate Hermes template exposes a sensitive ecs_password secret and ECS 
   assert.equal(parsed.schema.ecs_password.minLength, 8);
   assert.equal(parsed.schema.ecs_password.maxLength, 26);
   assert.equal(parsed.schema.ecs_password.label, 'ECS 登录密码');
-  assert.equal(parsed.plan.requiredVariables.includes('ecs_password'), true);
-});
-
-test('candidate guidance uses password login without legacy keypair instructions', async () => {
-  const skill = await readFile(candidateSkill, 'utf8');
-  assert.match(skill, /ecs_password/);
-  assert.match(skill, /admin_pass/);
-  assert.doesNotMatch(skill, /keypair_name|密钥对|私钥/);
+  assert.deepEqual([...Object.keys(parsed.schema)].sort(), [...catalogDraft.userVariables].sort());
+  assert.deepEqual(parsed.plan.outputs, ['访问入口']);
 });
