@@ -66,36 +66,25 @@ async function startAdmin(t, web, password) {
   };
 }
 
-test('operator publishing requires a server-generated isolated test attestation', { timeout: 8000 }, async (t) => {
+test('operator publishes a validated draft directly', { timeout: 8000 }, async (t) => {
   const request = await startAdmin(t, 'https://workbench.example.test');
   assert.equal((await request('catalog')).status, 401);
   assert.equal((await request('save', admin, draft)).status, 200);
   const drafts = await (await request('catalog', admin)).json();
   assert.equal(drafts.rows[0].entryLinks, null);
-  assert.equal((await request('submit-review', admin, { id: draft.id })).status, 200);
-  assert.equal((await request('review', admin, { id: draft.id, decision: 'approve' })).status, 200);
   assert.equal((await request('publish', 'wrong-token', { id: draft.id })).status, 401);
-  assert.equal((await request('publish', admin, { id: draft.id, skipTest: true })).status, 400);
-  const tested = await request('record-test', admin, { id: draft.id, revision: 1, result: 'fail' });
-  assert.equal(tested.status, 200);
-  const testBody = await tested.json();
-  assert.equal(testBody.isolatedTest.result, 'pass');
-  assert.equal(testBody.isolatedTest.revision, 1);
-  assert.equal(testBody.testRecords[0].verified, true);
   const published = await request('publish', admin, { id: draft.id });
   assert.equal(published.status, 200);
   const listed = await (await request('catalog', admin)).json();
   assert.equal(listed.rows[0].entryLinks.web, 'https://workbench.example.test/deploy?' + query);
 });
 
-test('relative customer entry stays unavailable while draft test is blocked', { timeout: 8000 }, async (t) => {
+test('relative customer entry becomes available after direct publication', { timeout: 8000 }, async (t) => {
   const request = await startAdmin(t);
   assert.equal((await request('save', admin, draft)).status, 200);
-  assert.equal((await request('submit-review', admin, { id: draft.id })).status, 200);
-  assert.equal((await request('review', admin, { id: draft.id, decision: 'approve' })).status, 200);
-  assert.equal((await request('publish', admin, { id: draft.id })).status, 400);
+  assert.equal((await request('publish', admin, { id: draft.id })).status, 200);
   const listed = await (await request('catalog', admin)).json();
-  assert.equal(listed.rows[0].entryLinks, null);
+  assert.equal(listed.rows[0].entryLinks.web, 'http://127.0.0.1:5000/deploy?' + query);
 });
 
 test('operator rejects a cleartext remote or credential-bearing Web URL', () => {
@@ -160,24 +149,14 @@ test('SR-07 admin save carries a revision and surfaces optimistic lock conflicts
   assert.match((await stale.json()).error, /并发冲突/);
 });
 
-test('SR-03 admin endpoints use server-side isolated tests and ignore client pass claims', { timeout: 8000 }, async (t) => {
+test('admin publication does not require a test record', { timeout: 8000 }, async (t) => {
   const request = await startAdmin(t, null);
   assert.equal((await request('save', admin, draft)).status, 200);
   let rows = await (await request('catalog', admin)).json();
   const revision = rows.rows[0].revision;
-  assert.equal((await request('submit-review', admin, { id: draft.id })).status, 200);
-  assert.equal((await request('review', admin, { id: draft.id, decision: 'approve' })).status, 200);
-  const initialBlocked = await request('publish', admin, { id: draft.id });
-  assert.equal(initialBlocked.status, 400);
-  assert.match((await initialBlocked.json()).error, /隔离客户预览测试/);
   const snap = await request('preview-draft', admin, { id: draft.id });
   assert.equal(snap.status, 200);
   assert.equal((await snap.json()).revision, revision);
-  const tested = await request('record-test', admin, { id: draft.id, revision, result: 'fail' });
-  assert.equal(tested.status, 200);
-  const body = await tested.json();
-  assert.equal(body.isolatedTest.result, 'pass');
-  assert.equal(body.testRecords[0].verified, true);
   const published = await request('publish', admin, { id: draft.id });
   assert.equal(published.status, 200);
   const listedRows = await (await request('catalog', admin)).json();

@@ -17,7 +17,7 @@ import { createObsStore } from './obs-store.js';
 import { registerWorkbenchSkills } from './skills.js';
 import { createCatalog, defaultCatalogDir } from './catalog.js';
 import { prepareFixedDeployment, prepareFixedPrecheckWorkspace } from './deployment-assets.js';
-import { previewOnlyExecutionGuard } from './execution-policy.js';
+import { previewOnlyExecutionGuard, sensitiveFileReadGuard } from './execution-policy.js';
 import { readHostDeploymentEvidence } from './host-evidence.js';
 import { deriveTerraformPrecheckPlan } from './precheck-plan.js';
 import { createNativeReadTool } from './native-tools.js';
@@ -121,8 +121,8 @@ function buildPromptSection(engine, dshSessionId, terraformBinary) {
     '此对话已关联固定方案业务会话 ' + session.id + '，用 solution_workbench 查看或修改允许的参数。工作台的结构化状态是配置与执行结果的依据。',
     '固定方案只能调整已发布模板允许的参数。禁止改写 Terraform、增删资源拓扑，也不得绕过方案预检、授权和部署通道。',
     '首次从方案链接进入时只展示方案用途、场景、架构和下一步操作；只用 overview 读取面板数据，不展示参数细节。用户明确要求后再进入询价、预检或部署。',
-    terraformBinary ? 'Windows Host 已发现项目专用 Terraform 可执行文件。需要 Terraform 时先调用 aishell__terraform_install，并传入 terraform_path=' + JSON.stringify(terraformBinary) + '，避免重复下载。此路径只指向本项目已存在的 PE 文件，版本仍以原生工具的核验结果为准。' : '',
-    includeDeliveryRules && asset ? '固定方案 V1.2 交付口径：真实执行走平台批准的 RFS prepare/confirm/apply 通道；禁止 terraform_apply 或通用 OpenAPI 写入。部署前必须先完成变量校验、资源配额与真实报价，并取得用户明确同意。' : '',
+    '', 
+    includeDeliveryRules && asset ? '固定方案交付口径：真实执行使用华为云 RFS（solution_deploy action=rfs）及宿主审批门禁；部署前必须完成变量校验、资源配额与真实报价，并取得用户明确同意。禁止 Terraform CLI 或通用 OpenAPI 写入绕过 RFS 部署流程。' : '',
     session.instanceId ? '当前会话关联实例 ' + session.instanceId + '。请用 solution_instances action=get 确认实例来源与状态。' : '',
     asset ? '方案 ' + asset.name + '，' + (asset.draftPreview ? '未发布草稿隔离预览版本 ' : '发布版本 ') + asset.assetVersion + '，校验摘要 ' + asset.checksum + '。' : '当前为内置演示方案。',
     includeDeliveryRules && asset?.prompt ? '运营配置的方案说明（服从宿主权限与固定方案约束）：\n' + asset.prompt : '',
@@ -294,10 +294,10 @@ export function apply(ctx, config = {}) {
     },
     adapters: cfg.mode === 'real' ? {
       bssQuote: async ({ items }) => {
-        // BSS 询价适配器：items={type,name,spec,count,region,billing,term} → cloudapi.bssPriceEstimate
-        const r = await cloud.bssPriceEstimate(items);
+        // Fixed-solution quote adapter: use Huawei Cloud calculator live prices.
+        const r = await cloud.calculatorQuote(items);
         if (!r.ok) return r;
-        return { ok: true, total: r.total, currency: r.currency, items: (items || []).map((it) => ({ name: it.name, amount: null })) };
+        return { ok: true, total: r.total, currency: r.currency, items: r.items.map((it) => ({ name: it.name, amount: it.amount })) };
       },
       validate: (c, { sol, d }) => {
         // 配额适配器（同步签名——引擎 runValidate 是同步的，真实 BSS/ECS 查询由 Agent 经 openapi_request 做异步补填）
@@ -327,17 +327,17 @@ export function apply(ctx, config = {}) {
   }
   if (typeof ctx.tools.guard === 'function') {
     const previewGuard = previewOnlyExecutionGuard(engine);
+    const secretReadGuard = sensitiveFileReadGuard(engine);
     ctx.effect(() => ctx.tools.guard((execution) => {
       const denied = previewGuard(execution);
       if (denied) return denied;
+      const secretDenied = secretReadGuard(execution);
+      if (secretDenied) return secretDenied;
       const session = engine.deploymentSession(engine.boundSession(execution?.agent?.id));
       if (!session?.release) return undefined;
       const name = String(execution.name || '').replace(/^aishell__/, '').toLowerCase();
       if (name === 'openapi_request' && !['GET', 'HEAD'].includes(String(execution.arguments?.method || 'GET').toUpperCase())) {
-        return '固定方案资源变更必须使用平台批准的 RFS 受控通道，不能通过 OpenAPI 写请求绕过。';
-      }
-      if (['terraform_apply', 'terraform_destroy'].includes(name)) {
-        return 'V1.2 固定方案真实变更只允许 RFS 受控通道；Terraform CLI 写操作已禁用。';
+        return '固定方案资源变更必须使用 RFS 执行通道及宿主审批，不能通过 Terraform CLI 或通用 OpenAPI 写请求绕过。';
       }
       return undefined;
     }), 'ai-deploy-workbench: fixed solution execution guard');
@@ -434,7 +434,7 @@ export function apply(ctx, config = {}) {
     }
   };
   const resolveEntry = async (solutionId, requestedVersion, region) => {
-    const result = await loadEntryRelease(solutionId, requestedVersion);
+    const result = await loadEntryRelease(solutionId, requestedVersion, region);
     if (!result.ok) return result;
     const { id, version, previewOnly } = result.release;
     fs.mkdirSync(cfg.entryWorkspacePath, { recursive: true });
@@ -464,17 +464,62 @@ export function apply(ctx, config = {}) {
     return { ...args, sessionId: session.id };
   };
 
+  const rfsSessionForPanel = (sid, dsh) => {
+    const raw = dsh ? engine.boundSession(dsh) : null;
+    if (!raw?.release) return null;
+    const session = engine.deploymentSession(raw);
+    if (sid && session.id !== sid) return null;
+    return session;
+  };
+
+  const runRfsFromController = async ({ session, kind, confirm }) => {
+    if (!session?.release) return fail('WORKBENCH_UNBOUND', '当前对话未绑定已发布固定方案。');
+    if (session.release.previewOnly) return fail('PREVIEW_ONLY', '当前版本仅供规划预览，不能部署或卸载云资源。');
+    if (confirm !== true) return fail('CONFIRM_REQUIRED', kind === 'cleanup'
+      ? '一键清理会删除 RFS 资源栈及关联资源，必须取得用户明确同意。'
+      : '真实 RFS 部署必须先展示资源、费用和影响，并取得用户明确同意。');
+    const view = engine.overview({ sessionId: session.id }).payload?.view;
+    const validation = engine.validate({ sessionId: session.id });
+    if (!validation.ok) return validation;
+    if (!view?.quote || view.quote.status !== 'valid') {
+      return fail('QUOTE_REQUIRED', '请先完成与当前配置一致的真实报价。');
+    }
+    const projectIdResult = await cloud.discoverProject(session.release?.region || 'cn-north-4');
+    if (!projectIdResult.ok) return fail('RFS_PROJECT_UNAVAILABLE', projectIdResult.error.message);
+    try {
+      if (kind === 'cleanup') {
+        const result = await runRfsCleanup({
+          engine,
+          session,
+          projectId: projectIdResult.projectId,
+          getCredentials: resolveHuaweiCreds
+        });
+        return { ok: true, payload: { ...result, view: engine.overview({ sessionId: session.id }).payload.view } };
+      }
+      const result = await runRfsDeployment({
+        engine,
+        session,
+        catalogDir: cfg.catalogDir,
+        projectId: projectIdResult.projectId,
+        getCredentials: resolveHuaweiCreds
+      });
+      return { ok: true, payload: { ...result, view: engine.overview({ sessionId: session.id }).payload.view } };
+    } catch (error) {
+      return fail(kind === 'cleanup' ? 'RFS_CLEANUP_FAILED' : 'RFS_DEPLOY_FAILED', error.message);
+    }
+  };
+
   // —— 工具 1：方案规划与资源配置（含会话管理、工作台入口）——
   tool({
     name: 'solution_workbench',
     description: '华为云解决方案实践固定方案规划与资源配置。'
-      + '固定 RFS 模板只允许调整模板 Schema 白名单参数，不可增删资源或修改拓扑。'
+      + '固定 Terraform 模板只允许调整原生变量 Schema 范围内的参数，不可增删资源或修改拓扑。'
       + 'action=overview 查看方案与当前配置；config 修改参数（先 quote 询价，参数变化会使原报价失效）；'
-      + '固定发布方案使用 action=workspace 获取 AI Shell 原生 Terraform 工作区，再 create_deployment、action=prepare、terraform_init/validate_design/plan/price_resources 按序规划；previewOnly 版本禁止 apply。'
+      + '固定发布方案使用 action=workspace 获取摘要核验的资产工作区，再 action=prepare 完成参数锁定；部署前使用 action=precheck 完成真实资源配额检查，报价使用 quote；previewOnly 版本禁止 apply。'
       + 'validate 配额预检；sessions/new_session/rename_session/archive_session/delete_session 管理历史会话（删除会话不影响实例）；'
-      + 'entry 打开已发布方案（指定 Solution ID 和可选版本）；ops 查询当前绑定实例的运维快照。',
+      + 'catalog 列出运营端已发布方案并引导用户选择；entry 打开已发布方案（指定 Solution ID 和可选版本）；ops 查询当前绑定实例的运维快照。',
     parameters: {
-      action: { type: 'string', required: true, description: 'overview | workspace | prepare | config | quote | precheck | validate | sessions | set_stage | rename_session | archive_session | delete_session | entry | ops' },
+      action: { type: 'string', required: true, description: 'catalog | overview | workspace | prepare | config | quote | precheck | validate | sessions | set_stage | rename_session | archive_session | delete_session | entry | ops' },
       sessionId: { type: 'string', description: '可省略，省略时使用当前 DSH 对话所绑定的业务会话' },
       solutionId: { type: 'string', description: 'entry：运营后台已发布的方案标识' },
       version: { type: 'string', description: 'entry：已发布的方案版本' },
@@ -491,6 +536,7 @@ export function apply(ctx, config = {}) {
     },
     output: OUT,
     async execute(args, execution) {
+      if (args.action === 'catalog') return wrap({ ok: true, payload: { solutions: await catalog.listPublished() } });
       if (args.action === 'entry') {
         return wrap(await enter({ solutionId: args.solutionId, version: args.version, region: args.region, dshSessionId: execution?.agent?.id }));
       }
@@ -502,7 +548,7 @@ export function apply(ctx, config = {}) {
           configVersion: session.configVersion, previewOnly: session.release.previewOnly === true,
           summary: session.release.previewOnly
             ? '仅预览版本：可创建工作区、校验、plan 和询价；禁止任何云写入。'
-            : '固定工作区已定位。创建后先 prepare，再 init、设计校验、plan 和真实报价；真实执行走 RFS 受控通道，禁止 Terraform CLI apply。' };
+            : '固定工作区已定位。创建后先 prepare，再做只读校验与真实报价；经用户确认后使用 solution_deploy action=rfs 提交 RFS 部署。' };
       }
       if (args.action === 'prepare') {
         const session = engine.deploymentSession(engine.boundSession(execution?.agent?.id));
@@ -559,7 +605,7 @@ export function apply(ctx, config = {}) {
     name: 'solution_deploy',
     description: 'AI 商用部署工作台·部署交付。'
       + 'submit 提交部署：必须先有有效报价（solution_workbench action=quote）且校验通过；confirm=true 仅在向用户展示最终配置与费用并获得明确同意后传入。'
-      + 'rfs 执行真实 RFS 部署：创建空栈、生成执行计划、Apply 并回灌工作台实例；cleanup 使用 RFS 资源栈一键清理。'
+      + '固定方案真实交付请使用 action=rfs，执行前必须完成 precheck/quote/validate 并获得用户明确同意；cleanup 用于 RFS 资源栈一键卸载。'
       + 'status 查询任务进度；diagnose 诊断失败原因；retry 按修复卡 repairKey 授权重试（仅超时类故障可自动重试，VPC/名称冲突需工单）；'
       + 'decline 拒绝修复；arm_fault 预置模拟故障用于演示异常流程（仅模拟环境）。',
     parameters: {
@@ -576,39 +622,12 @@ export function apply(ctx, config = {}) {
       switch (args.action) {
         case 'submit': return wrap(engine.deploy(args));
         case 'rfs': {
-          if (args.confirm !== true) return wrap(fail('CONFIRM_REQUIRED', '真实 RFS 部署必须先展示资源、费用和影响，并取得用户明确同意。'));
           const session = engine.deploymentSession(engine.boundSession(execution.agent.id));
-          const projectIdResult = await cloud.discoverProject(session.release?.region || 'cn-north-4');
-          if (!projectIdResult.ok) return wrap(fail('RFS_PROJECT_UNAVAILABLE', projectIdResult.error.message));
-          try {
-            const result = await runRfsDeployment({
-              engine,
-              session,
-              catalogDir: cfg.catalogDir,
-              projectId: projectIdResult.projectId,
-              getCredentials: resolveHuaweiCreds
-            });
-            return wrap({ ok: true, payload: { ...result, view: engine.overview({ sessionId: session.id }).payload.view } });
-          } catch (error) {
-            return wrap(fail('RFS_DEPLOY_FAILED', error.message));
-          }
+          return wrap(await runRfsFromController({ session, kind: 'rfs', confirm: args.confirm === true }));
         }
         case 'cleanup': {
-          if (args.confirm !== true) return wrap(fail('CONFIRM_REQUIRED', '一键清理会删除 RFS 资源栈及关联资源，必须取得用户明确同意。'));
           const session = engine.deploymentSession(engine.boundSession(execution.agent.id));
-          const projectIdResult = await cloud.discoverProject(session.release?.region || 'cn-north-4');
-          if (!projectIdResult.ok) return wrap(fail('RFS_PROJECT_UNAVAILABLE', projectIdResult.error.message));
-          try {
-            const result = await runRfsCleanup({
-              engine,
-              session,
-              projectId: projectIdResult.projectId,
-              getCredentials: resolveHuaweiCreds
-            });
-            return wrap({ ok: true, payload: { ...result, view: engine.overview({ sessionId: session.id }).payload.view } });
-          } catch (error) {
-            return wrap(fail('RFS_CLEANUP_FAILED', error.message));
-          }
+          return wrap(await runRfsFromController({ session, kind: 'cleanup', confirm: args.confirm === true }));
         }
         case 'status': return wrap(engine.task(args));
         case 'diagnose': return wrap(engine.diagnose(args));
@@ -625,7 +644,7 @@ export function apply(ctx, config = {}) {
   tool({
     name: 'solution_instances',
     description: 'AI 商用部署工作台·方案实例（与会话解耦：删除历史会话后实例仍可查询与卸载）。'
-      + 'list 实例列表；get 实例详情（状态、关联资源、应用访问地址——部署成功后由 RFS 输出生成，已卸载实例不提供地址）；'
+      + 'list 实例列表；get 实例详情（状态、关联资源、应用访问方式来自实际 Terraform outputs/state，已卸载实例不提供地址）；'
       + 'uninstall 卸载方案：释放计算/存储/网络资源，不可逆；agree 与 confirm 均为 true 仅在向用户说明风险并获得双重确认后传入。',
     parameters: {
       action: { type: 'string', required: true, description: 'list | get | uninstall' },
@@ -793,7 +812,7 @@ export function apply(ctx, config = {}) {
         }
         const q = (k) => params[k] == null || params[k] === '' ? undefined : String(params[k]);
         const action = q('action') || 'get';
-        const readActions = new Set(['get', 'credstatus', 'instance', 'dshsessions', 'mine', 'designs', 'events', 'cost', 'ops', 'sessions', 'resolveentry']);
+        const readActions = new Set(['get', 'credstatus', 'instance', 'dshsessions', 'mine', 'designs', 'events', 'cost', 'ops', 'sessions', 'resolveentry', 'catalog']);
         if (request.method === 'GET' && !readActions.has(action)) {
           return new Response(JSON.stringify({ ok: false, error: { code: 'POST_REQUIRED', message: '此操作需要通过已授权的面板交互提交。' } }), {
             status: 405, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', allow: 'POST' }
@@ -809,6 +828,7 @@ export function apply(ctx, config = {}) {
             break;
           }
           case 'resolveentry': r = await resolveEntry(q('solution_id'), q('version'), q('region')); break;
+          case 'catalog': r = { ok: true, payload: { solutions: await catalog.listPublished() } }; break;
           case 'entry':
             r = await enter({
               solutionId: q('solution_id'),
@@ -822,10 +842,17 @@ export function apply(ctx, config = {}) {
           case 'set': r = engine.updateConfig({ sessionId: q('sid'), key: q('key'), value: q('value'), source: 'form' }); break;
           case 'quote': r = await engine.quote({ sessionId: q('sid') }); break;
           case 'workflow': {
-            const session = engine.boundSession(q('dsh'));
-            r = session?.id === q('sid')
-              ? fixedWorkflow(session, q('operation'), q('dsh'))
-              : fail('WORKBENCH_UNBOUND', '操作必须绑定当前方案对话。');
+            const operation = q('operation');
+            const session = rfsSessionForPanel(q('sid'), q('dsh'));
+            if (!session?.release) {
+              r = fail('WORKBENCH_UNBOUND', '操作必须绑定当前方案对话。');
+            } else if (operation === 'deploy') {
+              r = await runRfsFromController({ session, kind: 'rfs', confirm: q('confirm') === 'true' });
+            } else if (operation === 'cleanup' || operation === 'uninstall') {
+              r = await runRfsFromController({ session, kind: 'cleanup', confirm: q('confirm') === 'true' });
+            } else {
+              r = fixedWorkflow(session, operation, q('dsh'));
+            }
             break;
           }
           case 'validate': r = engine.validate({ sessionId: q('sid') }); break;
@@ -839,7 +866,13 @@ export function apply(ctx, config = {}) {
             break;
           }
           case 'stage': r = engine.setStage({ sessionId: q('sid'), stage: q('stage') }); break;
-          case 'deploy': r = engine.deploy({ sessionId: q('sid'), confirm: q('confirm') === 'true' }); break;
+          case 'deploy': case 'rfs': {
+            const session = rfsSessionForPanel(q('sid'), q('dsh'));
+            r = session
+              ? await runRfsFromController({ session, kind: 'rfs', confirm: q('confirm') === 'true' })
+              : fail('WORKBENCH_UNBOUND', '部署必须绑定当前方案对话。');
+            break;
+          }
           case 'retry': r = engine.retry({ sessionId: q('sid'), repairKey: q('key') }); break;
           case 'decline': r = engine.declineRepair({ sessionId: q('sid'), repairKey: q('key') }); break;
           case 'ops': r = engine.ops({ sessionId: q('sid') }); break;
@@ -851,7 +884,9 @@ export function apply(ctx, config = {}) {
           case 'redeploy': {
             const previous = engine.releaseForInstance(q('id'));
             r = previous
-              ? await enter({ solutionId: previous.solutionId, dshSessionId: q('dsh') })
+              ? previous.release
+                ? engine.openRelease(previous.release, q('dsh'))
+                : await enter({ solutionId: previous.solutionId, dshSessionId: q('dsh') })
               : fail('INSTANCE_NOT_FOUND', '方案实例不存在。');
             break;
           }
@@ -863,7 +898,30 @@ export function apply(ctx, config = {}) {
           case 'resize': r = engine.resize({ sessionId: q('sid'), spec: q('spec'), agree: q('agree') === 'true', confirm: q('confirm') === 'true' }); break;
           case 'bind': r = engine.bind({ sessionId: q('sid'), dshSessionId: q('dsh') }); break;
           case 'sessions': r = engine.sessions({}); break;
-          case 'uninstall': r = engine.uninstall({ id: q('id'), agree: q('agree') === 'true', confirm: q('confirm') === 'true' }); break;
+          case 'uninstall': case 'cleanup': {
+            const session = rfsSessionForPanel(q('sid'), q('dsh'));
+            r = session
+              ? await runRfsFromController({ session, kind: 'cleanup', confirm: q('confirm') === 'true' })
+              : fail('WORKBENCH_UNBOUND', '卸载必须绑定当前方案对话。');
+            break;
+          }
+          case 'sendprompt': {
+            const dshSessionId = q('dsh');
+            const promptText = q('text');
+            if (!dshSessionId || !promptText) { r = fail('SEND_PROMPT_ARGS', '缺少 dsh 或 text。'); break; }
+            const sessions = ctx.get('sessions');
+            if (!sessions || typeof sessions.retain !== 'function') { r = fail('SESSIONS_UNAVAILABLE', '当前 Host 未提供 DSH session 消息桥。'); break; }
+            try {
+              const handle = sessions.retain(dshSessionId, { source: 'controllerOperation' });
+              const binding = await handle.ready;
+              const result = await binding.session.prompt([{ type: 'text', text: promptText }], 'queue');
+              if (result?.ok === false) throw new Error(result.error?.message || 'AI 对话未能启动。');
+              r = { ok: true, summary: '已投递到绑定 AI 会话。' };
+            } catch (error) {
+              r = fail('SEND_PROMPT_FAILED', String(error?.message || error));
+            }
+            break;
+          }
           case 'track': {
             const name = q('name');
             if (!CLIENT_EVENTS.has(name)) { r = { ok: false, error: { code: 'EVENT_NOT_ALLOWED', message: 'not allowed' } }; break; }

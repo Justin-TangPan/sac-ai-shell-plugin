@@ -235,7 +235,43 @@ export const FAULTS = Object.freeze({
 });
 export const TICKET_URL = 'https://console.huaweicloud.com/ticket/';
 
-const fingerprintOf = (sol, cfg) => Object.keys(sol.schema).sort().map((k) => `${k}=${cfg[k]}`).join('|');
+const secretFieldValue = (schema, key, value) => {
+  if (!value) return '';
+  return crypto.createHash('sha256').update(`${key}:${String(value)}`).digest('hex');
+};
+
+const fingerprintOf = (sol, cfg) => Object.keys(sol.schema).sort().map((k) => {
+  const field = sol.schema[k];
+  const value = field?.type === 'secret' ? secretFieldValue(sol.schema, k, cfg[k]) : cfg[k];
+  return `${k}=${value}`;
+}).join('|');
+
+const sanitizePersistedConfig = (schema, config) => {
+  const out = {};
+  for (const [key, value] of Object.entries(config || {})) {
+    if (schema?.[key]?.type !== 'secret') out[key] = value;
+  }
+  return out;
+};
+
+const safeQuoteRecord = (sol, quote) => ({
+  ...quote,
+  config: sanitizePersistedConfig(sol.schema, quote.config)
+});
+
+const sanitizeConversationPersist = (solOfConversation, conversation) => ({
+  ...conversation,
+  config: sanitizePersistedConfig(solOfConversation?.schema || {}, conversation.config)
+});
+
+function clearSecretValues(c, persistAfter = false) {
+  if (!c?.release?.schema) return;
+  for (const [key, field] of Object.entries(c.release.schema)) {
+    if (field?.type === 'secret') delete c.config?.[key];
+  }
+  if (persistAfter) persistSoon();
+}
+
 const fail = (code, message, data) => (data !== undefined ? { ok: false, error: { code, message }, data } : { ok: false, error: { code, message } });
 
 export function createEngine(options = {}) {
@@ -280,12 +316,39 @@ export function createEngine(options = {}) {
     if (!opts.dataFile) return;
     try {
       fs.mkdirSync(path.dirname(opts.dataFile), { recursive: true });
+      const conversations = [...db.conversations.values()].map((conversation) =>
+        sanitizeConversationPersist(conversation.release || conversation.solutionId
+          ? solOf(conversation)
+          : null, conversation));
+      const quotes = [...db.quotes.values()].map((quote) => {
+        const conversation = db.conversations.get(quote.conversationId);
+        const sol = conversation ? solOf(conversation) : null;
+        if (!sol?.schema) return {
+          ...quote,
+          config: sanitizePersistedConfig({}, quote.config)
+        };
+        return safeQuoteRecord(sol, quote);
+      });
       const doc = {
         v: 1, mode: opts.mode,
-        conversations: [...db.conversations.values()],
-        quotes: [...db.quotes.values()],
-        tasks: [...db.tasks.values()],
-        instances: [...db.instances.values()],
+        conversations,
+        quotes,
+        tasks: [...db.tasks.values()].map((task) => {
+          const taskConversation = db.conversations.get(task.conversationId);
+          const taskSol = taskConversation ? solOf(taskConversation) : null;
+          return {
+            ...task,
+            config: sanitizePersistedConfig(taskSol?.schema || {}, task.config)
+          };
+        }),
+        instances: [...db.instances.values()].map((instance) => {
+          const instanceConversation = db.conversations.get(instance.conversationId);
+          const instanceSol = instanceConversation ? solOf(instanceConversation) : null;
+          return {
+            ...instance,
+            deployedConfig: sanitizePersistedConfig(instanceSol?.schema || {}, instance.deployedConfig)
+          };
+        }),
         designs: [...db.designs.values()],
         nextInstance: db.nextInstance, sessionSeq: db.sessionSeq
       };
@@ -308,8 +371,21 @@ export function createEngine(options = {}) {
       for (const q of doc.quotes || []) db.quotes.set(q.id, q);
       for (const t of doc.tasks || []) db.tasks.set(t.id, t);
       for (const i of doc.instances || []) db.instances.set(i.id, i);
+      for (const c of db.conversations.values()) {
+        const sol = solOf(c);
+        c.config = sanitizePersistedConfig(sol.schema, c.config);
+      }
+      for (const q of db.quotes.values()) {
+        const c = db.conversations.get(q.conversationId);
+        const sol = c ? solOf(c) : null;
+        if (sol?.schema) {
+          q.config = sanitizePersistedConfig(sol.schema, q.config);
+          q.configFingerprint = fingerprintOf(sol, { ...(sol.defaults || {}), ...(q.config || {}) });
+        }
+      }
       db.nextInstance = doc.nextInstance || db.instances.size + 1;
       db.sessionSeq = doc.sessionSeq || db.conversations.size;
+      setTimeout(() => persistSoon(), 0);
       return true;
     } catch { return false; }
   }
@@ -593,20 +669,31 @@ export function createEngine(options = {}) {
       if (!instance && deployment.destroyed) return false;
       if (!instance) {
         const id = `INS-${String(db.nextInstance++).padStart(4, '0')}`;
-        instance = { id, conversationId: c.id, label: c.name, solutionId: c.release.id,
+        instance = { id, conversationId: c.id, label: c.name, solutionId: c.release.id, solutionName: c.release.name,
           solutionVersion: c.release.version, createdAt: nowIso(), simulated: false,
-          region: c.config.region || '以 Terraform 工作区为准', spec: c.config.spec || '',
+          region: deployment.region || c.release.region || c.config.region || '以 Terraform 工作区为准', spec: c.config.ecs_flavor || c.config.spec || '',
           disk: null, band: null, stackId: deployment.stackId || null, stackName: deployment.stackName || null,
           taskId: deployment.taskId || null,
-          resources: [], state: 'running', source: 'terraform-state' };
+          resources: [], state: 'running', source: deployment.source || 'rfs',
+          deployedConfig: Object.fromEntries(Object.entries(c.config).filter(([key]) => c.release.schema?.[key]?.type !== 'secret')),
+          deployments: [{ action: deployment.source === 'rfs' ? 'rfs_apply' : 'terraform_apply', state: 'succeeded', createdAt: deployment.lastOperationAt || nowIso(),
+            resourceCount: deployment.resources.length }], operations: [] };
         db.instances.set(id, instance);
         c.instanceId = id;
         c.stage = 'use';
       }
       const resources = deployment.resources.map((resource) => ({ type: resource.type, id: resource.id || resource.address,
-        name: resource.address, detail: 'Terraform 状态记录；运行健康待云上核验', state: '已记录' }));
+        name: resource.address, detail: deployment.source === 'rfs' ? 'RFS 资源栈记录；运行健康待云上核验' : 'Terraform 状态记录；运行健康待云上核验', state: '已记录' }));
       const next = { state: deployment.destroyed ? 'uninstalled' : 'running', accessUrl: deployment.accessUrl,
-        resources, health: 'unknown', simulated: false, source: deployment.source || 'terraform-state' };
+        resources, health: 'unknown', simulated: false, source: deployment.source || 'rfs',
+        outputs: deployment.outputs || [], taskId: deployment.taskId || instance.taskId || null,
+        stackId: deployment.stackId || instance.stackId || null, stackName: deployment.stackName || instance.stackName || null };
+      const destroyAction = deployment.source === 'rfs' ? 'rfs_destroy' : 'terraform_destroy';
+      if (deployment.destroyed && !instance.operations?.some((operation) => operation.action === destroyAction)) {
+        instance.operations ??= [];
+        instance.operations.push({ action: destroyAction, status: 'succeeded', at: deployment.lastOperationAt || nowIso() });
+      }
+      if (deployment.destroyed) clearSecretValues(c, false);
       if (JSON.stringify(next) !== JSON.stringify(Object.fromEntries(Object.keys(next).map((key) => [key, instance[key]])))) {
         Object.assign(instance, next, { updatedAt: nowIso() });
         touch(c); persistSoon();
@@ -668,7 +755,7 @@ export function createEngine(options = {}) {
       msg(c, `已为你准备好 <b>${sol.name}</b> 的部署方案。` +
         (srcName ? `已沿用「${srcName}」的资源配置，报价与部署任务需重新发起。` : '') +
         '你可以直接开始配置资源、查看费用预估；需要我先介绍这个方案吗？');
-      trace(c, '加载固定 RFS 模板与参数 Schema', sol.templateId);
+      trace(c, release ? '加载已发布 Terraform 模板与参数 Schema' : '加载固定 RFS 模板与参数 Schema', sol.templateId);
       trace(c, '校验模板参数并生成配置清单', '通过');
       persistSoon();
       return { ok: true, payload: { sessionId: c.id, view: viewOf(c) } };
@@ -878,13 +965,10 @@ export function createEngine(options = {}) {
       const c = sessionId ? getConv(sessionId) : ensureSession();
       if (!c || c.deleted) return fail('SESSION_NOT_FOUND', '会话不存在或已删除');
       if (!confirm) return fail('CONFIRM_REQUIRED', '需要客户确认资源配置与费用后才能部署：先向用户展示最终配置与报价，得到明确同意后将 confirm 设为 true');
-      // 真实模式守卫：引擎不做模拟部署——指引走 terraform 工具通道（Agent 编排 aishell__terraform plan→apply，自带成本/安全门）或接入 RFS API 适配器
+      // 真实模式守卫：固定方案只接受 RFS action；不得从引擎 submit 回落 Terraform CLI 或通用 OpenAPI 写入。
       const adapters = realAdapters();
       if (c.release || adapters) {
-        if (!opts.deployChannel?.available) {
-          return fail('REAL_DEPLOY_CHANNEL', 'RFS 受控执行通道尚未接入平台桥，真实部署已阻断；不得改用 Terraform CLI 或通用 OpenAPI 写入。', viewOf(c));
-        }
-        return fail('RFS_APPROVAL_REQUIRED', 'RFS 受控通道已配置，但当前版本尚未接入真实 Apply 执行链路；等待平台桥提供完整审批接口。', viewOf(c));
+        return fail('USE_RFS_ACTION', '固定方案真实部署必须通过 solution_deploy action=rfs 且 confirm=true 执行；不得改用 Terraform CLI、submit 或通用 OpenAPI。', viewOf(c));
       }
       // SR-12 授权绑定：consent 摘要必须与当前会话的报价/参数/版本一致，防止过期确认
       if (consent) {
@@ -1036,8 +1120,12 @@ export function createEngine(options = {}) {
         ok: true, payload: {
           instance: {
             id: i.id, label: i.label, state: i.state, region: i.region, spec: i.spec, disk: i.disk, band: i.band, simulated: i.simulated !== false,
-            solutionId: i.solutionId || null, solutionVersion: i.solutionVersion || null,
-            stackId: i.stackId, taskId: i.taskId, createdAt: i.createdAt,
+            solutionId: i.solutionId || null, solutionName: i.solutionName || null, solutionVersion: i.solutionVersion || null,
+            deliverySessionId: getConv(i.conversationId)?.deleted ? null : getConv(i.conversationId)?.dshSessionId || null,
+            deployedConfig: i.deployedConfig || null,
+            deployments: i.deployments || [], operations: i.operations || [],
+            stackId: i.stackId, stackName: i.stackName, taskId: i.taskId, createdAt: i.createdAt,
+            source: i.source || null, outputs: i.outputs || [],
             enterpriseProjectId: i.enterpriseProjectId || null,
             iamProjectId: i.iamProjectId || null, accountId: i.accountId || null,
             ownership: (i.resources || []).map((r) => ({ ...r, ownership: 'owned' })),
@@ -1050,7 +1138,7 @@ export function createEngine(options = {}) {
     uninstall({ id, agree, confirm } = {}) {
       const i = db.instances.get(id);
       if (!i) return fail('INSTANCE_NOT_FOUND', '方案实例不存在');
-      if (i.simulated === false) return fail('REAL_UNINSTALL_CHANNEL', '请在当前 AI 对话中预览销毁计划并确认后执行原生 terraform_destroy。');
+      if (i.simulated === false) return fail('REAL_UNINSTALL_CHANNEL', '请通过当前交付面板执行 RFS 一键清理（solution_deploy action=cleanup，confirm=true）。');
       if (!agree || !confirm) return fail('CONFIRM_REQUIRED', '卸载为高风险操作：需向用户说明释放范围与数据风险，获得明确同意后将 agree 与 confirm 均设为 true');
       if (i.state === 'uninstalled') return fail('ALREADY_UNINSTALLED', '该实例已卸载');
       if (i.state !== 'running') return fail('NOT_RUNNING', '仅运行中的实例可卸载');
@@ -1072,7 +1160,27 @@ export function createEngine(options = {}) {
     ops({ sessionId } = {}) {
       const c = sessionId ? getConv(sessionId) : ensureSession();
       if (!c || c.deleted) return fail('SESSION_NOT_FOUND', '会话不存在或已删除');
-      if (c.release) return fail('REAL_OPS_CHANNEL', '固定方案运维由当前 AI 对话读取原生 Terraform 状态及云资源；没有真实监控证据时不返回指标。', viewOf(c));
+      if (c.release) {
+        const inst = instanceOf(c);
+        if (!inst) return fail('NOT_RUNNING', '当前固定方案尚未部署实例。', viewOf(c));
+        return {
+          ok: true,
+          payload: {
+            instanceId: inst.id,
+            state: inst.state,
+            accessUrl: inst.state === 'uninstalled' ? null : inst.accessUrl,
+            stackId: inst.stackId || null,
+            stackName: inst.stackName || null,
+            source: inst.source || null,
+            resources: inst.resources || [],
+            outputs: inst.outputs || [],
+            operations: inst.operations || [],
+            deployments: inst.deployments || [],
+            monitorAvailable: false,
+            view: viewOf(c)
+          }
+        };
+      }
       const inst = instanceOf(c);
       if (!inst || inst.state !== 'running') return fail('NOT_RUNNING', '仅运行中的实例可查询运维信息');
       ev('ops_action_result', { stack_id: inst.stackId, operation_type: 'status_query', result: 'success', dedupe_key: `ops:${inst.id}:${nowIso().slice(0, 13)}` }, c);
@@ -1141,7 +1249,7 @@ export function createEngine(options = {}) {
     /** 我的解决方案（§八）：账号下的解决方案实例清单（与会话独立管理）。IN-03：状态/类型筛选。 */
     mine({ q: kw, status, solutionType } = {}) {
       const rows = [...db.instances.values()]
-        .filter((i) => !kw || `${i.label} ${i.id} ${i.region}`.toLowerCase().includes(String(kw).toLowerCase()))
+        .filter((i) => !kw || `${i.label} ${i.id} ${i.solutionName || ''} ${i.enterpriseProjectId || ''} ${i.region}`.toLowerCase().includes(String(kw).toLowerCase()))
         .filter((i) => !status || i.state === status)
         .filter((i) => {
           if (!solutionType) return true;
@@ -1153,7 +1261,8 @@ export function createEngine(options = {}) {
           const d = i.designId ? db.designs.get(i.designId) : null;
           return {
             instanceId: i.id, name: i.label, solutionType: d?.type || 'fixed', simulated: i.simulated !== false,
-            solutionId: i.solutionId || null, solutionVersion: i.solutionVersion || null,
+            solutionId: i.solutionId || null, solutionName: i.solutionName || null, solutionVersion: i.solutionVersion || null,
+            deliverySessionId: getConv(i.conversationId)?.deleted ? null : getConv(i.conversationId)?.dshSessionId || null,
             region: i.region, enterpriseProjectId: i.enterpriseProjectId || null,
             stackId: i.stackId, state: i.state, resourceCount: (i.resources || []).length,
             accessUrl: i.state === 'running' ? i.accessUrl : null,
@@ -1376,7 +1485,8 @@ export function createEngine(options = {}) {
     releaseForInstance(instanceId) {
       const instance = db.instances.get(instanceId);
       if (!instance) return null;
-      return { solutionId: instance.solutionId, simulated: instance.simulated !== false };
+      return { solutionId: instance.solutionId, release: getConv(instance.conversationId)?.release || null,
+        simulated: instance.simulated !== false };
     },
 
     openOperation({ instanceId, dshSessionId }) {

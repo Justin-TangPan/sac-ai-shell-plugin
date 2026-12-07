@@ -58,3 +58,18 @@ export function previewOnlyExecutionGuard(engine) {
     return undefined;
   };
 }
+
+/** Keep secret-bearing Terraform files out of Agent tool results for bound releases. */
+export function sensitiveFileReadGuard(engine) {
+  return (execution) => {
+    const session = engine.boundSession(execution?.agent?.id);
+    if (!session?.release) return undefined;
+    const name = String(execution?.name || '').toLowerCase();
+    if (/terraform_(?:init|plan|apply|destroy|state|refresh)|price_resources|validate_design/.test(name)) return undefined;
+    const args = JSON.stringify(execution?.arguments || {});
+    if (/(?:solution\.auto\.tfvars(?:\.json)?|terraform\.tfvars(?:\.json)?|\.auto\.tfvars(?:\.json)?|terraform\.tfstate(?:\.backup)?|\.tfplan)(?:["\\/\s]|$)/i.test(args)) {
+      return '固定方案的 Terraform 变量、状态与计划原文可能包含 ECS 密码，禁止通过 AI 文件读取或命令输出查看；请使用工作台脱敏摘要与原生 Terraform 工具的结构化结果。';
+    }
+    return undefined;
+  };
+}

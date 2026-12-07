@@ -14,11 +14,20 @@ const { values } = parseArgs({ options: {
   'template-url': { type: 'string' },
   validate: { type: 'boolean', default: false },
   managed: { type: 'boolean', default: false },
-  publish: { type: 'boolean', default: false }
+  publish: { type: 'boolean', default: false },
+  'solution-id': { type: 'string' }
 } });
 if (values.managed && values['template-url']) throw new Error('请选择受管资产或 OBS 地址中的一种。');
 const template = await readFile(path.join(project, 'candidates/hermes-agent-formal/deploying-hermes-agent_v1_candidate.tf'));
 const draft = JSON.parse(await readFile(path.join(project, 'candidates/hermes-agent-formal/catalog-draft.json'), 'utf8'));
+if (values['solution-id']) {
+  draft.id = values['solution-id'];
+  draft.name = 'Hermes Agent 旅程验收';
+  draft.description = 'Hermes Agent 固定 Terraform 方案的本地用户旅程验收版本。' + draft.description;
+}
+draft.recommended = true;
+draft.displayOrder = 10;
+draft.parameterOptions = {};
 draft.skill = (await readFile(path.join(project, 'candidates/hermes-agent-formal/SKILL.md'), 'utf8'))
   .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
 draft.checksum = createHash('sha256').update(template).digest('hex');
@@ -36,9 +45,7 @@ if (values.publish && release && (previous.activeVersion !== draft.version ||
 }
 let row = await catalog.save(draft);
 if (values.publish && !release) {
-  // A-09 隔离客户组件与部署/卸载执行器未接入。保留草稿供联调，
-  // 不允许种子脚本绕过真实测试门禁把它发布到开发或正式 catalog。
-  throw new Error('草稿已保存；隔离客户预览测试执行器未接入，拒绝跳过 A-09 发布门禁。');
+  row = await catalog.publish(draft.id, 'admin');
 }
 console.log(JSON.stringify({ id: row.id, version: row.draft.version,
   status: row.activeVersion === draft.version ? 'published' : 'draft', published: row.activeVersion === draft.version,

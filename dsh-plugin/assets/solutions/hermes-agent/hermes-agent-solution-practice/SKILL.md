@@ -20,7 +20,7 @@ description: Hermes Agent 华为云解决方案实践专属指引——只补 He
 - 默认规格 `x1.2u.4g`（Flexus X 实例）、系统盘 100GB、按需 ECS、带宽 300 Mbit/s 按流量计费。
 
 ### 登录方式（实例登录密码）
-- 实例登录采用 **`admin_password` 实例登录密码**，是部署前必填的敏感参数；Terraform 声明 `sensitive=true`，长度 8-26 个可打印字符，拒绝空值和控制字符。
+- 实例登录采用 **`ecs_password` ECS 登录密码**，是部署前必填的敏感参数；Terraform 声明 `sensitive=true`，长度 8-26 个可打印字符，拒绝空值和控制字符。
 - **密码只用于创建或重置云服务器登录密码，绝不进入工作台、对话、模板、Prompt、日志、user_data、outputs 或任何展示字段**；工作台只校验必填与格式，不回显任何密码值。
 
 ### 访问路径（受控 SSH 隧道，无公网入口）
@@ -51,8 +51,8 @@ description: Hermes Agent 华为云解决方案实践专属指引——只补 He
 | 阶段 | 公共层已做（不重复） | Hermes 特有补充 |
 |---|---|---|
 | 规划 | overview + panel open | 按上述说明 Hermes 用途、区域、单机架构、SSH 登录与 9119 隧道访问方式 |
-| 选购 | 资源白名单选购、真实询价、预检 | 强调 `admin_password` 必填且为实例登录密码（敏感，不回显）；规格须 ≥2核4GB（镜像资源上限） |
-| 部署 | 真实 plan → 预检 → 申请授权 → apply | 部署前核对 `admin_password` 敏感值已写入 0600 tfvars、`cn-north-4` 区域、可售/配额/网络冲突 |
+| 选购 | Terraform 模板参数选购、真实询价、配额检查 | 强调 `ecs_password` 必填且为 ECS 登录密码（敏感，不回显）；规格须 ≥2核4GB（镜像资源上限） |
+| 部署 | 真实 plan → 宿主确认 → apply | 部署前核对 `ecs_password` 敏感值已写入 0600 tfvars、`cn-north-4` 区域、可售/配额/网络冲突 |
 | 使用 | 交付 outputs 解析 | 引导 SSH 隧道访问 9119 + `hermes setup` 配置模型后才说"可使用" |
 | 卸载 | 实例卸载双确认、destroy plan | 额外提醒系统盘含应用数据须先备份 |
 
@@ -60,4 +60,4 @@ description: Hermes Agent 华为云解决方案实践专属指引——只补 He
 - 通用工具能力（terraform/询价/配额/RFS）一律走 AI Shell 原生工具，本 Skill 不自行实现、不重复、不 override。
 - 与公共 Skills 有交集处，以引擎结构化状态（`solution_workbench`/`solution_deploy`/`solution_instances`）为唯一事实源；本 Skill 只补充 Hermes 差异，不另立规则。
 - 不得编造价格、预检、资源状态或操作结果；`unknown` 即阻断，不放大放行。
-- 实例登录密码、模型 API Key、镜像凭据等秘密一律不进入工作台、对话、模板、Prompt 或日志。
+- 实例登录密码、模型 API Key、镜像凭据等秘密一律不进入对话、模板、Prompt 或日志。不得读取或输出 Terraform tfvars、state、plan 原文；只使用脱敏配置摘要与原生工具安全结果。

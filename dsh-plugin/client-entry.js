@@ -297,7 +297,7 @@ function buildCSS() {
     // ============ API 通道（fetch /api/aiwb；Host 侧 connection.fetch 注册路由） ============
     function makeApi() {
       let mutationToken = null;
-      const readActions = new Set(['get', 'credstatus', 'instance', 'dshsessions', 'mine', 'designs', 'events', 'cost', 'ops', 'sessions', 'resolveentry']);
+      const readActions = new Set(['get', 'credstatus', 'instance', 'dshsessions', 'mine', 'designs', 'events', 'cost', 'ops', 'sessions', 'resolveentry', 'catalog']);
       const asQuery = (action, args) => {
         const params = new URLSearchParams();
         params.set('action', String(action));
@@ -488,7 +488,7 @@ function buildCSS() {
         // 阅读式文档布局（原型：标题/段落/架构/表格/部署说明）
         h('div', { className: 'aiwb2-callout' },
           h('div', { style: { fontWeight: 700, fontSize: 14, marginBottom: 6 } }, `${v.solution.name} 方案规划`),
-          h('div', { style: { fontSize: 12, color: '#696f7b' } }, v.design ? 'AI 动态设计方案 · 已选定' : '方案团队预置固定 RFS 模板 · AI 不生成或修改资源拓扑'),
+          h('div', { style: { fontSize: 12, color: '#696f7b' } }, v.design ? 'AI 动态设计方案 · 已选定' : '方案团队预置固定 Terraform 模板 · AI 不生成或修改资源拓扑'),
           h('h3', { style: { fontSize: 14, margin: '14px 0 6px', fontWeight: 700 } }, '一、方案概述'),
           h('div', { style: { fontSize: 13, color: '#47505e' } }, v.design?.description || v.solution.description || v.solution.summary || ''),
           v.design?.scenario ? h('div', { style: { fontSize: 13, color: '#47505e', marginTop: 6 } }, `应用场景：${v.design.scenario}`) : null,
@@ -680,6 +680,7 @@ function buildCSS() {
 
     function StageUse({ v, act }) {
       const inst = v.instance;
+      const instructions = v.hostDeployment?.deployment?.instructions || {};
       if (!inst) return h('div', { className: 'aiwb2-callout' }, '暂无已交付实例。');
       return h('div', null,
         h('div', { className: 'aiwb2-statusline' },
@@ -694,6 +695,12 @@ function buildCSS() {
           h('div', { className: 'aiwb2-chips' },
             inst.accessUrl ? h('button', { className: 'aiwb2-btn pri', onClick: () => act('open-app', { url: inst.accessUrl }) }, '打开应用') : null,
             inst.accessUrl ? h('button', { className: 'aiwb2-btn', onClick: () => act('copy-link', { url: inst.accessUrl }) }, '复制访问地址') : null)),
+        Object.keys({ access_instructions: '访问应用', initialization_instructions: '初始化模型', operations_instructions: '运维与备份' })
+          .filter((key) => instructions[key])
+          .map((key) => h('section', { key, className: 'aiwb2-card' },
+            h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 6 } }, ({ access_instructions: '访问应用', initialization_instructions: '初始化模型', operations_instructions: '运维与备份' })[key]),
+            h('p', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 13, color: '#47505e' } }, instructions[key]),
+            key === 'access_instructions' ? h('button', { className: 'aiwb2-btn', onClick: () => act('copy-link', { url: instructions[key] }) }, '复制访问方式') : null)),
         h('div', { className: 'aiwb2-callout' },
           h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 6 } }, '使用说明'),
           h('div', { style: { fontSize: 13, color: '#47505e' } }, (v.solution.usage || '部署完成后进入应用自身界面完成初始化与模型服务配置。') + ' 工作台不收集模型密钥。')));
@@ -753,19 +760,12 @@ function buildCSS() {
         ? h('div', { className: 'aiwb2-warn' }, '该方案未接入监控：统一监控与 AI 健康检查不可用。')
         : h(React.Fragment, null,
             // 中部：关键监控指标（原型三指标卡）
-            metrics ? h('div', { className: 'aiwb2-ops' },
-              h('div', { className: 'aiwb2-opscard' }, h('b', null, `${metrics.metrics.cpu}%`), h('i', null, 'CPU 使用率（模拟）')),
-              h('div', { className: 'aiwb2-opscard' }, h('b', null, `${metrics.metrics.memory}%`), h('i', null, '内存使用率（模拟）')),
-              h('div', { className: 'aiwb2-opscard' },
-                h('b', { style: { color: healthColor(inst.health) } }, healthText(inst.health)),
-                h('i', null, '应用健康'),
-                inst.health === 'fail' ? h('button', { className: 'aiwb2-btn', style: { fontSize: 11, padding: '2px 8px', marginTop: 6 }, onClick: () => setTick((t) => t + 1) }, '查看故障') : null))
-              : h('div', { className: 'aiwb2-callout' }, '指标加载中…'),
-            // 统一监控（原型：近 1 小时 CPU / 内存折线，模拟数据）
-            metrics ? h('div', { className: 'aiwb2-card' },
-              h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 6 } }, '统一监控'),
-              h('div', { style: { fontSize: 11, color: '#9aa0ab', marginBottom: 4 } }, '近 1 小时 CPU / 内存 · 模拟监控数据'),
-              h(MiniChart, { cpu: metrics.metrics.cpu, mem: metrics.metrics.memory })) : null);
+            h('div', { className: 'aiwb2-callout' }, '真实监控尚未接入。当前只展示 RFS 资源栈、访问入口和实例管理能力，不显示模拟 CPU/内存。'),
+            h('div', { className: 'aiwb2-card' },
+              h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 6 } }, '应用访问'),
+              inst.accessUrl
+                ? h('div', { className: 'aiwb2-line' }, h('span', { className: 'aiwb2-code', style: { fontSize: 13, padding: '8px 12px' } }, inst.accessUrl))
+                : h('div', { className: 'aiwb2-note' }, '无访问地址')));
       const logsBlock = cap && !cap.logs
         ? h('div', { className: 'aiwb2-warn' }, '未接入日志：该方案暂不提供运行日志查询。')
         : (metrics ? h('details', { className: 'aiwb2-card' },
@@ -776,6 +776,11 @@ function buildCSS() {
           h('span', { className: inst.state === 'running' ? 'aiwb2-ok' : 'aiwb2-err' }, inst.state === 'running' ? '●' : '○'),
           h('b', null, `${v.design?.name || v.solution.name} · ${inst.id}`),
           h('span', { style: { marginLeft: 'auto', fontSize: 11 } }, `${inst.region || ''} · ${inst.spec || ''} · ${inst.state === 'running' ? '运行中' : inst.state}`)),
+        Object.keys({ access_instructions: '访问应用', operations_instructions: '运维与备份' })
+          .filter((key) => v.hostDeployment?.deployment?.instructions?.[key])
+          .map((key) => h('section', { key, className: 'aiwb2-card' },
+            h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 6 } }, ({ access_instructions: '访问应用', operations_instructions: '运维与备份' })[key]),
+            h('p', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 13, color: '#47505e' } }, v.hostDeployment.deployment.instructions[key]))),
         monitorBlock,
         // 实例管理卡片组（原型布局）
         h(OpsCards, { act, busy, inst, openResize, openUninstall, setTick, cap }),
@@ -788,8 +793,9 @@ function buildCSS() {
         h('details', { className: 'aiwb2-card' },
           h('summary', { style: { fontWeight: 700, fontSize: 13, cursor: 'pointer' } }, '关联资源'),
           h('table', { className: 'aiwb2-table' },
+            h('tr', null, h('th', null, '资源'), h('th', null, '真实资源 ID'), h('th', null, '状态')),
             (inst.resources || []).map((r, i) => h('tr', { key: i },
-              h('td', null, r.name), h('td', null, r.detail), h('td', null, r.state))))),
+              h('td', null, r.name), h('td', { className: 'aiwb2-code' }, r.id || '—'), h('td', null, r.state))))),
         h('div', { className: 'aiwb2-note' }, cap
           ? (capabilityNotes(cap) ? `按解决方案实例统一管理。${capabilityNotes(cap)}。` : '按解决方案实例统一管理；扩容仅升配、卸载需确认释放范围（以真实接口为准）。')
           : '按解决方案实例统一管理；扩容仅升配、卸载需确认释放范围。监控为模拟数据（真实接入见外部接口适配说明）。'));
@@ -1113,8 +1119,18 @@ function buildCSS() {
         let result;
         try {
           if (kind === 'workflow') {
-            result = await api.call('workflow', { sid: sidRef.current, dsh: activeChat, operation: params.operation });
-            if (result?.ok && result.workflow) {
+            const direct = ['deploy', 'uninstall', 'cleanup'].includes(params.operation);
+            result = await api.call('workflow', {
+              sid: sidRef.current,
+              dsh: activeChat,
+              operation: params.operation,
+              ...(direct ? { confirm: true } : {})
+            });
+            if (direct) {
+              if (result?.ok) setNotice(params.operation === 'uninstall' || params.operation === 'cleanup'
+                ? 'RFS 资源栈清理已启动，结果来自后端真实回执。'
+                : 'RFS 部署已启动，结果来自后端真实回执。');
+            } else if (result?.ok && result.workflow) {
               await sendSessionPrompt(ctx, result.workflow.dshSessionId, result.workflow.prompt);
               setNotice('任务已交给当前 AI 对话，请在左侧查看过程与需要确认的操作。');
             }
@@ -1202,8 +1218,8 @@ function buildCSS() {
               && v.hostDeployment?.prechecks?.allPass === true
               && v.hostDeployment?.plan?.current === true && v.hostDeployment?.quote?.complete === true;
             return h('button', { className: 'aiwb2-btn', disabled: busy || !gatesReady,
-              title: gatesReady ? '仅进入部署清单审查，不会直接创建资源' : '请先完成必填参数、只读预检、部署清单和真实报价检查',
-              onClick: () => gatesReady && act('workflow', { operation: 'quote' }) }, gatesReady ? '查看部署清单与费用' : '完成部署前检查后可继续');
+              title: gatesReady ? '进入部署交付阶段，随后确认部署' : '请先完成必填参数、只读预检、部署清单和真实报价检查',
+              onClick: () => gatesReady && act('stage', { stage: 'deliver' }) }, gatesReady ? '下一步：部署交付' : '完成部署前检查后可继续');
           }
           const disabled = !quoteOk || !valOk || busy;
           return h('button', { className: 'aiwb2-btn pri', disabled, onClick: openDeployConfirm },
@@ -1213,12 +1229,12 @@ function buildCSS() {
           if (deployed) return h('button', { className: 'aiwb2-btn pri', onClick: () => act('stage', { stage: 'use' }) }, '访问应用');
           if (v.solution.published && !v.solution.previewOnly) {
             return h('button', { className: 'aiwb2-btn pri', disabled: busy,
-              title: '将创建空栈、生成执行计划并执行 RFS Apply',
-              onClick: () => act('workflow', { operation: 'rfs' }) }, '执行 RFS 部署');
+              title: '通过后端 RFS API 部署，执行前须确认资源变更',
+              onClick: openDeployConfirm }, '确认部署');
           }
           return h('button', { className: 'aiwb2-btn', disabled: true }, '部署中…');
         }
-        if (v.conversation.stage === 'use') return h('button', { className: 'aiwb2-btn pri', onClick: () => act('stage', { stage: 'ops' }) }, '进入运维管理');
+        if (v.conversation.stage === 'use') return h('button', { className: 'aiwb2-btn pri', onClick: () => act('stage', { stage: 'ops' }) }, '进入统一实例管理');
         return h('button', { className: 'aiwb2-btn pri', onClick: () => v.instance?.accessUrl && act('open-app', { url: v.instance.accessUrl }) }, '访问应用');
       };
       // L4 底栏费用（资源选购/确认场景展示；规划阶段不展示费用——需求 PL-02）
@@ -1259,16 +1275,11 @@ function buildCSS() {
           v.solution.published && v.conversation.stage === 'plan' ? h(PublishedPlan, { v })
             : v.conversation.stage === 'plan' ? h(StagePlan, { v })
             : v.conversation.stage === 'select' ? h(StageSelect, { v, api, busy, act, dsh: activeChat })
-              : v.solution.published ? h('div', null,
-                h(HostDeploymentEvidence, { evidence: v.hostDeployment }),
-                h('button', { className: 'aiwb2-btn', disabled: busy || (cap && !cap.monitor), onClick: () => act('workflow', { operation: 'ops' }) }, 'AI 查询真实资源与运维状态'),
-                cap && !cap.monitor ? h('div', { className: 'aiwb2-warn' }, '该方案未接入监控：AI 健康检查与统一监控不可用。') : null,
-                cap && !cap.logs ? h('div', { className: 'aiwb2-warn' }, '未接入日志：该方案暂不提供运行日志查询。') : null,
-                cap && !cap.resize ? h('div', { className: 'aiwb2-warn' }, '未接入升配：该方案不支持资源扩容。') : null,
-                h('button', { className: 'aiwb2-btn danger', disabled: busy || v.solution.previewOnly || (cap && !cap.uninstall), onClick: () => act('workflow', { operation: 'uninstall' }) }, 'AI 规划卸载'),
-                h('button', { className: 'aiwb2-btn danger', disabled: busy || v.solution.previewOnly, onClick: () => act('workflow', { operation: 'cleanup' }) }, 'RFS 一键清理'),
-                cap && !cap.uninstall ? h('div', { className: 'aiwb2-warn' }, '未接入卸载：该方案不支持方案卸载。') : null)
-              : v.conversation.stage === 'deliver' ? h(StageDeliver, { v, api, busy, act, openConfirm: openDeployConfirm })
+              : v.conversation.stage === 'deliver' ? h('div', null,
+                v.instance?.state === 'running' ? h('div', { className: 'aiwb2-statusline' },
+                  h('span', { className: 'aiwb2-ok' }, '✓'), h('b', null, '部署成功'), h('span', { style: { marginLeft: 'auto', fontSize: 12 } }, 'RFS 资源已登记，可进入应用使用。'))
+                : h(HostDeploymentEvidence, { evidence: v.hostDeployment }),
+                h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('stage', { stage: 'use' }) }, '下一步：应用使用'))
                 : v.conversation.stage === 'use' ? h(StageUse, { v, act })
                   : h(StageOps, { v, api, busy, act, openUninstall, openResize }),
           error ? h('div', { className: 'aiwb2-note' }, `最近一次操作异常：${error}`) : null),
@@ -1295,20 +1306,31 @@ function buildCSS() {
             h('button', {
               className: 'aiwb2-btn pri', disabled: busy,
               onClick: async () => {
+                const useRfs = v.solution.published && !v.solution.previewOnly;
                 setModal(null);
-                await act('stage', { stage: 'select' });
-                const r = await api.call('deploy', { sid: sidRef.current, confirm: true });
+                if (!useRfs) await act('stage', { stage: 'select' });
+                const r = await api.call(useRfs ? 'rfs' : 'deploy', {
+                  sid: sidRef.current,
+                  dsh: activeChat,
+                  confirm: true
+                });
                 api.call('track', { name: 'deploy_authorization_result', extra: { result: r?.ok ? 'confirmed' : 'failed', session_id: sidRef.current, quote_id: v.quote?.id } }).catch(() => {});
                 await refresh();
               }
             }, '确认部署')
           ]
         },
-          h('div', { className: 'aiwb2-warn' }, '本操作将按固定 RFS 模板提交部署（当前为模拟环境，不创建真实资源、不产生真实费用）。'),
-          Object.entries(v.config).map(([k, val]) => h('div', { className: 'aiwb2-mrow', key: k }, h('span', null, v.schema?.[k]?.label || k), h('b', null, String(val)))),
+          h('div', { className: 'aiwb2-warn' }, v.solution.published && !v.solution.previewOnly
+            ? '本操作将调用后端 RFS API 创建真实资源栈，费用与资源变更以当前报价和预检为准。'
+            : '本操作将按固定 RFS 模板提交部署（当前为模拟环境，不创建真实资源、不产生真实费用）。'),
+          h('div', { className: 'aiwb2-mrow' }, h('span', null, '预检'),
+            h('b', null, v.validation?.ok === true ? '通过' : '未通过')),
+          Object.entries(v.config)
+            .filter(([k]) => v.schema?.[k]?.type !== 'secret')
+            .map(([k, val]) => h('div', { className: 'aiwb2-mrow', key: k }, h('span', null, v.schema?.[k]?.label || k), h('b', null, String(val)))),
           h('div', { className: 'aiwb2-mrow' }, h('span', null, '预估费用'), h('b', { className: 'aiwb2-price' }, `¥${v.quote?.total || '—'} ${v.quote?.unit || ''}`))) : null,
         // —— 卸载确认弹窗（OP-05，双重确认）——
-        modal?.kind === 'uninstall' ? h(UninstallModal, { ctx, api, v, onClose: () => setModal(null), onDone: refresh }) : null,
+        modal?.kind === 'uninstall' ? h(UninstallModal, { ctx, api, v, dsh: activeChat, onClose: () => setModal(null), onDone: refresh }) : null,
         // —— 扩容确认弹窗（OP-04，仅升配 + 双确认）——
         modal?.kind === 'resize' ? h(ResizeModal, { api, v, onClose: () => setModal(null), onDone: refresh }) : null,
         // —— 费用明细弹窗（底栏「查看明细」，修复原型残留的阶段跳转问题——直接展示，不跳转）——
@@ -1329,7 +1351,7 @@ function buildCSS() {
             h('b', { style: { color: '#c7000b' } }, `¥${footQuote?.total || v.quote?.total || v.design?.price?.total || '—'}`))) : null);
     }
 
-    function UninstallModal({ ctx, api, v, onClose, onDone }) {
+    function UninstallModal({ ctx, api, v, dsh, onClose, onDone }) {
       const inst = v.instance;
       const [agree, setAgree] = React.useState(false);
       const [busy, setBusy] = React.useState(false);
@@ -1343,8 +1365,16 @@ function buildCSS() {
             onClick: async () => {
               setBusy(true);
               try {
-                await api.call('uninstall', { id: inst.id, agree: true, confirm: true });
-                onClose(); onDone();
+                const useRfs = v.solution.published && !v.solution.previewOnly;
+                const r = await api.call(useRfs ? 'cleanup' : 'uninstall', {
+                  id: inst.id,
+                  sid: v.conversation.id,
+                  dsh,
+                  agree: true,
+                  confirm: true
+                });
+                if (r?.ok) { onClose(); onDone(); }
+                else alert(r?.error?.message || '清理失败');
               } finally { setBusy(false); }
             }
           }, '确认卸载')]
@@ -1354,7 +1384,10 @@ function buildCSS() {
         (inst.resources || []).map((r, i) => h('div', { className: 'aiwb2-mrow', key: i }, h('span', null, r.name), h('span', null, r.detail))),
         h('label', { style: { display: 'flex', gap: 6, marginTop: 10, fontSize: 12 } },
           h('input', { type: 'checkbox', checked: agree, onChange: (e) => setAgree(e.target.checked) }),
-          '我已确认释放以上模拟实例（模拟环境不释放真实资源）'));
+          v.solution.published && !v.solution.previewOnly
+            ? '我已确认释放以上真实实例，并了解该操作不可逆。'
+            : '我已确认释放以上模拟实例（模拟环境不释放真实资源）')
+      );
     }
 
     function collectText(block) {
@@ -1444,7 +1477,17 @@ function buildCSS() {
       const api = makeApi();
       let pending = false;
       return {
-        async enter(solutionId, version, region, { web = false } = {}) {
+        async guide(requirement) {
+          if (pending) return;
+          pending = true;
+          try {
+            const id = await createDshSession(ctx);
+            await openDshSession(ctx, id, () => true);
+            await sendSessionPrompt(ctx, id, `用户需求：${requirement}\n请调用 solution_workbench action=catalog，只从运营端已发布的固定方案中推荐匹配项。说明匹配原因并请用户确认 Solution ID 和区域；确认后再调用 entry 绑定方案。不要自行设计资源架构，也不要创建云资源。`);
+          } catch (error) { window.alert(error.message); }
+          finally { pending = false; }
+        },
+        async enter(solutionId, version, region, { web = false, initialPrompt } = {}) {
           if (pending) return;
           pending = true;
           try {
@@ -1474,7 +1517,7 @@ function buildCSS() {
             remember({ ...binding, bound: true });
             await openDshSession(ctx, id, openPanel);
             if (!record?.promptSent) {
-              await sendSessionPrompt(ctx, id, '请用中文接待我。只读取当前方案 overview，简洁说明用途、场景和架构，然后问我下一步：查看方案、调整配置还是询价。不要展开参数，也不要安装工具、询价或部署。');
+              await sendSessionPrompt(ctx, id, initialPrompt || '请用中文接待我。只读取当前方案 overview，简洁说明用途、场景和架构，然后问我下一步：查看方案、调整配置还是询价。不要展开参数，也不要安装工具、询价或部署。');
               remember({ ...binding, bound: true, promptSent: true });
             }
           } catch (error) {
@@ -1484,6 +1527,68 @@ function buildCSS() {
           }
         }
       };
+    }
+
+    function SolutionDiscoveryPage({ entry, recommendedOnly = false }) {
+      const api = React.useMemo(() => makeApi(), []);
+      const [items, setItems] = React.useState([]);
+      const [selected, setSelected] = React.useState(null);
+      const [prompt, setPrompt] = React.useState('');
+      const [region, setRegion] = React.useState('');
+      const [requirement, setRequirement] = React.useState('');
+      const [busy, setBusy] = React.useState(false);
+      const [error, setError] = React.useState('');
+      React.useEffect(() => {
+        let alive = true;
+        api.call('catalog').then((result) => {
+          if (!alive) return;
+          if (result?.ok) setItems(result.solutions || []);
+          else setError(result?.error?.message || '方案目录暂不可用。');
+        });
+        return () => { alive = false; };
+      }, [api]);
+      const choose = (item) => {
+        setSelected(item);
+        setPrompt(item.prompt || `请介绍 ${item.name} 的方案规划。`);
+        setRegion(item.regions?.length === 1 ? item.regions[0] : '');
+        setError('');
+      };
+      const send = async () => {
+        if (!selected) { setError('请先选择已发布方案。'); return; }
+        if (!prompt.trim()) { setError('请输入需求或保留预置提示词。'); return; }
+        if (selected.regions?.length > 1 && !region) { setError('请选择部署区域。'); return; }
+        setBusy(true);
+        try { await entry.enter(selected.id, selected.version, region || undefined, { initialPrompt: prompt.trim() }); }
+        finally { setBusy(false); }
+      };
+      const visible = recommendedOnly ? items.filter((item) => item.recommended) : items;
+      return h('div', { style: { maxWidth: 1100, margin: '32px auto', padding: '0 24px', color: '#252b37' } },
+        h('h1', { style: { fontSize: 25, marginBottom: 8 } }, recommendedOnly ? '新会话' : '方案库'),
+        h('p', { style: { color: '#667085', marginBottom: 24 } }, recommendedOnly ? '选择推荐方案，修改提示词后发送以开启交付会话。' : '查看运营端已发布的解决方案。'),
+        error ? h('p', { role: 'alert', style: { color: '#b42318' } }, error) : null,
+        recommendedOnly ? h('div', { style: { marginBottom: 24, padding: 18, background: '#fff', border: '1px solid #d0d5dd', borderRadius: 10 } },
+          h('label', null, '直接描述需求，由 AI 从已发布方案中推荐',
+            h('textarea', { value: requirement, rows: 3, onChange: (event) => setRequirement(event.target.value),
+              style: { display: 'block', width: '100%', padding: 10, marginTop: 8, font: 'inherit' } })),
+          h('button', { type: 'button', disabled: busy || !requirement.trim(), onClick: () => entry.guide(requirement.trim()),
+            style: { marginTop: 10, padding: '8px 18px' } }, '发送需求')) : null,
+        h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(245px,1fr))', gap: 14 } },
+          visible.map((item) => h('button', { key: item.id, type: 'button', onClick: () => choose(item),
+            style: { textAlign: 'left', padding: 18, background: '#fff', border: selected?.id === item.id ? '2px solid #c7000b' : '1px solid #d0d5dd', borderRadius: 10, cursor: 'pointer' } },
+            h('span', { 'aria-hidden': true, style: { display: 'inline-grid', placeItems: 'center', width: 36, height: 36, borderRadius: 8, background: '#fff0f0', color: '#c7000b', fontWeight: 700 } }, (item.app || item.name).slice(0, 1)),
+            h('strong', { style: { display: 'block', marginTop: 12 } }, item.name),
+            h('span', { style: { display: 'block', marginTop: 6, color: '#667085', fontSize: 13 } }, item.description),
+            h('span', { style: { display: 'block', marginTop: 10, color: '#667085', fontSize: 12 } }, `版本 ${item.version}`))),
+          !visible.length ? h('p', null, recommendedOnly ? '暂无首页推荐方案。' : '暂无已发布方案。') : null),
+        selected ? h('div', { style: { marginTop: 26, padding: 20, background: '#fff', border: '1px solid #d0d5dd', borderRadius: 10 } },
+          h('h2', { style: { fontSize: 17 } }, `开启 ${selected.name} 交付会话`),
+          selected.regions?.length ? h('label', { style: { display: 'block', marginBottom: 12 } }, '部署区域',
+            h('select', { value: region, onChange: (event) => setRegion(event.target.value), style: { display: 'block', width: '100%', padding: 9, marginTop: 5 } },
+              selected.regions.length > 1 ? h('option', { value: '' }, '请选择区域') : null,
+              selected.regions.map((value) => h('option', { key: value, value }, value)))) : null,
+          h('label', { style: { display: 'block' } }, '需求与预置提示词',
+            h('textarea', { value: prompt, rows: 5, onChange: (event) => setPrompt(event.target.value), style: { display: 'block', width: '100%', padding: 10, marginTop: 5, font: 'inherit' } })),
+          h('button', { type: 'button', disabled: busy, onClick: send, style: { marginTop: 12, padding: '10px 22px', background: '#c7000b', color: 'white', border: 0, borderRadius: 6, cursor: 'pointer' } }, busy ? '正在开启…' : '发送并开启会话')) : null);
     }
 
     // ============ 模块主体 ============
@@ -1568,6 +1673,10 @@ function buildCSS() {
 
         // —— 4. sidebar 方案实例入口（工作台留在对话右栏，避免脱离上下文打开空白页）——
         ctx.slots.inject('sidebar.panellist', () => {
+          for (const [id, label, order] of [['ai-new-session', '新会话', 30], ['ai-solution-catalog', '方案库', 40]]) {
+            ctx.slots.register({ name: 'sidebar.panellist', id, order, label }, ({ size }) =>
+              h('span', { style: { display: 'inline-grid', placeItems: 'center', width: size || 18, height: size || 18 } }, id === 'ai-new-session' ? '+' : '▦'));
+          }
           // 跨对话实例列表（MG-01）：id 必须与 main key 一致
           ctx.slots.register(
             { name: 'sidebar.panellist', id: 'ai-my-solutions', order: 50, label: '方案实例' },
@@ -1587,10 +1696,15 @@ function buildCSS() {
             if (result?.ok) openDshSession(ctx, dsh, openPanel);
             return result;
           } };
-          ctx.slots.register({ name: 'main', key: 'ai-my-solutions' }, () => h(MySolutionsPanel, { api: consoleApi }));
+          ctx.slots.register({ name: 'main', key: 'ai-my-solutions' }, () => h(MySolutionsPanel, { api: consoleApi,
+            onOpenDeliverySession: (id) => { svcOf(ctx, 'uiWorkspace')?.openSession?.(id); openPanel(); } }));
         });
 
         const entry = makeEntry(ctx, openPanel);
+        ctx.slots.inject('main', () => {
+          ctx.slots.register({ name: 'main', key: 'ai-new-session' }, () => h(SolutionDiscoveryPage, { entry, recommendedOnly: true }));
+          ctx.slots.register({ name: 'main', key: 'ai-solution-catalog' }, () => h(SolutionDiscoveryPage, { entry }));
+        });
         // —— 5. URL 参数入口 → entry + 唤醒（EN-01: /deploy?solution_id=xxx&version=1.0.0） ——
         try {
           const u = new URL(window.location.href);

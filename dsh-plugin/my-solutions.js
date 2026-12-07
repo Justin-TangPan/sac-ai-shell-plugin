@@ -99,6 +99,9 @@ const MY_CSS = `
 .aiwb2-ms-cardh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
 .aiwb2-ms-cardh h2{margin:0;font-size:16px;font-weight:700;color:var(--ink)}
 .aiwb2-ms-tag{font-size:12px;padding:2px 10px;border-radius:6px;border:1px solid var(--line);background:var(--soft);color:var(--mut)}
+.aiwb2-ms-tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.aiwb2-ms-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:9px 14px;color:var(--mut);cursor:pointer;font:inherit}
+.aiwb2-ms-tabs button.on{border-bottom-color:var(--red);color:var(--red);font-weight:700}
 
 /* KV 概览（两列网格 132px:1fr） */
 .aiwb2-ms-kv{display:grid;grid-template-columns:132px 1fr;gap:8px 12px;margin:0;font-size:13px}
@@ -160,6 +163,7 @@ function stateInfo(state) {
 /** 状态下拉（MG-02）：全部/running/stopped/uninstalled/failed */
 const STATUS_OPTIONS = [
   ['', '全部状态'],
+  ['deploying', '部署中'],
   ['running', '运行中'],
   ['stopped', '已停止'],
   ['uninstalled', '已卸载'],
@@ -306,7 +310,7 @@ export function createMySolutionsPanel(React, h) {
 
   /* ---- MySolutionsPanel：列表页（MG-01~04） ---- */
 
-  function MySolutionsPanel({ api, type }) {
+  function MySolutionsPanel({ api, type, onOpenDeliverySession }) {
     const [view, setView] = useState(null);        // null=列表；否则查看该实例详情
     const [instances, setInstances] = useState([]);
     const [loaded, setLoaded] = useState(false);
@@ -374,7 +378,7 @@ export function createMySolutionsPanel(React, h) {
 
     function runUninstall(inst) {
       if (!inst.simulated) {
-        setNotice({ ok: false, text: '真实云资源卸载通道尚未接通，没有执行任何云写操作。请使用 AI Shell 原生 Terraform destroy 预览与授权流程。' });
+        setNotice({ ok: false, text: '真实云资源卸载请通过当前交付面板 RFS 一键清理执行；没有执行任何 Terraform CLI 或后端隐式云写。' });
         return;
       }
       const msg = '该实例是本地模拟记录。确认将「' + (inst.name || inst.instanceId) + '」标记为已卸载？此操作只改本机模拟状态，不会释放华为云资源。';
@@ -411,6 +415,8 @@ export function createMySolutionsPanel(React, h) {
         opBtn('详情', true, () => setView(inst), '', null, 'detail'),
         opBtn('AI 运维', s === 'running' || s === 'stopped', () => runOpenOps(inst), '',
           '仅运行中/已停止的实例可发起 AI 运维', 'ops'),
+        opBtn('交付会话', !!inst.deliverySessionId, () => onOpenDeliverySession?.(inst.deliverySessionId), '', '原交付会话已归档或删除', 'session'),
+        inst.accessUrl ? opBtn('访问应用', s === 'running', () => window.open(inst.accessUrl, '_blank', 'noreferrer'), '', null, 'access') : null,
         opBtn('再次部署', true, () => runRedeploy(inst), '', null, 'redeploy'),
         opBtn('卸载', s !== 'uninstalled', () => runUninstall(inst), 'danger',
           '实例已卸载', 'uninstall'));
@@ -420,8 +426,10 @@ export function createMySolutionsPanel(React, h) {
       H('tr', { key: inst.instanceId || i, onClick: () => setView(inst) },
         H('td', { className: 'aiwb2-ms-sol' },
           H('b', null, inst.name || '未命名实例'),
-          H('i', null, inst.simulated ? '模拟记录' : typeLabel(inst.solutionType))),
+          H('i', null, inst.solutionId || typeLabel(inst.solutionType))),
         H('td', null, monoV(inst.instanceId)),
+        H('td', null, inst.solutionName || inst.solutionId || '—'),
+        H('td', null, inst.solutionVersion || '—'),
         H('td', null, inst.enterpriseProjectId == null ? '—' : String(inst.enterpriseProjectId)),
         H('td', null, inst.region || '—'),
         H('td', null, H(StateBadge, { state: inst.state })),
@@ -432,7 +440,7 @@ export function createMySolutionsPanel(React, h) {
 
     /* 详情视图（MG-05）：点行或「详情」切换 */
     if (view) {
-      return H(InstanceDetail, { api: api, id: view.instanceId, instance: view, onBack: () => setView(null) });
+      return H(InstanceDetail, { api: api, id: view.instanceId, instance: view, onBack: () => setView(null), onOpenDeliverySession });
     }
 
     return H('div', { className: 'aiwb2-ms' },
@@ -482,15 +490,16 @@ export function createMySolutionsPanel(React, h) {
                   : H(EmptyState, null))
               : H('table', { className: 'aiwb2-ms-table' },
                   H('thead', null,
-                    H('tr', null, ['方案名称', '实例 ID', '企业项目', '区域', '状态', '资源数', '费用', '部署时间', '操作']
+                    H('tr', null, ['实例名称', '实例 ID', '方案名称', '方案版本', '企业项目', '区域', '状态', '资源数', '费用', '部署时间', '操作']
                       .map((c) => H('th', { key: c }, c)))),
                   H('tbody', null, instances.map(tableRow)))));
   }
 
   /* ---- InstanceDetail：实例详情页（MG-05） ---- */
 
-  function InstanceDetail({ api, id, instance, onBack }) {
+  function InstanceDetail({ api, id, instance, onBack, onOpenDeliverySession }) {
     const instId = id || (instance && instance.instanceId) || '';
+    const [tab, setTab] = useState('overview');
     const [data, setData] = useState(instance || null);
     const [loading, setLoading] = useState(!instance && !!instId);
     const [err, setErr] = useState('');
@@ -545,6 +554,7 @@ export function createMySolutionsPanel(React, h) {
       ['企业项目 ID', firstText(inst.enterpriseProjectId, inst.enterprise_project_id)],
       ['IAM 项目', firstText(inst.iamProjectName, inst.iamProject, inst.iamProjectId, inst.projectName)],
       ['区域', firstText(inst.region)],
+      ['部署配置', inst.deployedConfig ? JSON.stringify(inst.deployedConfig) : '—'],
       ['Stack ID', monoV(firstText(inst.stackId, inst.stack_id))],
       ['交付摘要', summaryNode],
       ['状态', H(StateBadge, { state: inst.state })]
@@ -587,9 +597,13 @@ export function createMySolutionsPanel(React, h) {
 
     return H('div', { className: 'aiwb2-ms' },
       H('style', null, MY_CSS),
+      H('div', { className: 'aiwb2-ms-tabs', role: 'tablist' },
+        [['overview','概览'],['resources','关联云资源'],['deployments','部署记录'],['operations','运维记录']]
+          .map(([key,label]) => H('button', { key, type: 'button', role: 'tab', 'aria-selected': tab === key,
+            className: tab === key ? 'on' : '', onClick: () => setTab(key) }, label))),
 
       // 概览卡
-      H('div', { className: 'aiwb2-ms-card' },
+      tab === 'overview' ? H('div', { className: 'aiwb2-ms-card' },
         H('div', { className: 'aiwb2-ms-cardh' },
           H('h2', null, inst.name || instId || '实例详情'),
           inst.solutionType ? H('span', { className: 'aiwb2-ms-tag' }, typeLabel(inst.solutionType)) : null,
@@ -597,10 +611,10 @@ export function createMySolutionsPanel(React, h) {
         loading
           ? H('div', { className: 'aiwb2-ms-loading' }, '正在加载详情…')
           : H(KVBlock, { rows: kvRows }),
-        err ? H('div', { className: 'aiwb2-ms-note err', style: { marginTop: '10px' } }, err) : null),
+        err ? H('div', { className: 'aiwb2-ms-note err', style: { marginTop: '10px' } }, err) : null) : null,
 
       // 资源标签卡：资源ID · 类型 · 状态（等宽）
-      H('div', { className: 'aiwb2-ms-card' },
+      tab === 'resources' ? H('div', { className: 'aiwb2-ms-card' },
         H('div', { className: 'aiwb2-ms-cardh', style: { marginBottom: '10px' } },
           H('h2', { style: { fontSize: '14px' } }, '资源'),
           H('span', { className: 'aiwb2-ms-tag' }, rc + ' 个')),
@@ -609,35 +623,36 @@ export function createMySolutionsPanel(React, h) {
               H('span', { key: r.id + '#' + i, className: 'aiwb2-ms-chip', title: String(r.id) },
                 H('span', { className: 'aiwb2-ms-mono' }, String(r.id)), ' · ', String(r.type), ' · ',
                 H('span', { style: { color: stateInfo(r.state).color, fontWeight: 600 } }, stateInfo(r.state).label))))
-          : H('div', { className: 'aiwb2-ms-empty-d' }, '暂无资源清单')),
+          : H('div', { className: 'aiwb2-ms-empty-d' }, '暂无资源清单')) : null,
 
       // 部署记录（折叠）
-      H('details', { className: 'aiwb2-ms-details' },
-        H('summary', null, '部署记录',
+      tab === 'deployments' ? H('div', { className: 'aiwb2-ms-card' },
+        H('h3', null, '部署记录',
           H('span', { className: 'aiwb2-ms-tag' }, String(deploys.length))),
         H('div', { className: 'aiwb2-ms-db' },
           deploys.length
             ? deploys.map((d, i) =>
                 H('div', { key: (d && (d.taskId || d.task_id || d.id)) || i, className: 'aiwb2-ms-record' },
                   H(KVBlock, { rows: deployRows(d) })))
-            : H('div', { className: 'aiwb2-ms-empty-d' }, '暂无部署记录'))),
+            : H('div', { className: 'aiwb2-ms-empty-d' }, '暂无部署记录'))) : null,
 
       // 运维记录（折叠）
-      H('details', { className: 'aiwb2-ms-details' },
-        H('summary', null, '运维记录',
+      tab === 'operations' ? H('div', { className: 'aiwb2-ms-card' },
+        H('h3', null, '运维记录',
           H('span', { className: 'aiwb2-ms-tag' }, String(ops.length))),
         H('div', { className: 'aiwb2-ms-db' },
           ops.length
             ? ops.map((o, i) =>
                 H('div', { key: i, className: 'aiwb2-ms-record' },
                   H(KVBlock, { rows: opRows(o) })))
-            : H('div', { className: 'aiwb2-ms-empty-d' }, '暂无运维记录'))),
+            : H('div', { className: 'aiwb2-ms-empty-d' }, '暂无运维记录'))) : null,
 
       // 底部操作条：AI 运维（主按钮）+ 返回列表
       H('div', { className: 'aiwb2-ms-foot' },
         opsMsg ? H('span', { className: 'msg ' + (opsMsg.ok ? 'ok' : 'err') }, opsMsg.text) : null,
         H('button', { type: 'button', className: 'aiwb2-ms-btn pri', disabled: opsBusy, onClick: openOps },
           opsBusy ? '唤起中…' : 'AI 运维'),
+        inst.deliverySessionId ? H('button', { type: 'button', className: 'aiwb2-ms-btn', onClick: () => onOpenDeliverySession?.(inst.deliverySessionId) }, '查看交付会话') : null,
         typeof onBack === 'function'
           ? H('button', { type: 'button', className: 'aiwb2-ms-btn', onClick: onBack }, '返回列表')
           : null));

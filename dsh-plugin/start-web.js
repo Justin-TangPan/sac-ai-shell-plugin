@@ -91,8 +91,9 @@ async function main() {
     'catalog-dir': { type: 'string' },
     'preview-draft-id': { type: 'string' },
     'preview-draft-revision': { type: 'string' },
-    'no-open': { type: 'boolean', default: false },
-    'enable-cloud': { type: 'boolean', default: false }
+    'no-open': { type: 'boolean', default: true },
+    'enable-cloud': { type: 'boolean', default: true },
+    'huaweicloud-permission': { type: 'string', default: 'read-write' }
   } });
   if (!/^\d{1,5}$/.test(values.port) || Number(values.port) > 65535) throw new Error('端口须在 0–65535 之间。');
   if (!/^\d{1,5}$/.test(values['admin-port']) || Number(values['admin-port']) > 65535) throw new Error('运营端端口须在 0–65535 之间。');
@@ -102,6 +103,9 @@ async function main() {
       !/^\d+$/.test(values['preview-draft-revision'] || ''))) {
     throw new Error('隔离草稿预览须指定独立 state-dir、catalog-dir、草稿 revision，且不得启用云凭据。');
   }
+  if (!['read-only', 'read-write'].includes(values['huaweicloud-permission'])) throw new Error('--huaweicloud-permission 仅支持 read-only 或 read-write。');
+  const posture = values['huaweicloud-permission'] === 'read-write' ? 'read_write' : 'read_only';
+  const permissionMode = values['huaweicloud-permission'] === 'read-write' ? 'danger-full-access' : 'read-only';
   const stateDir = path.resolve(values['state-dir'] || defaultStateDir);
   const profileDir = path.join(stateDir, 'profiles', values.profile);
   const entryWorkspacePath = path.join(stateDir, 'workspaces', 'solutions');
@@ -116,8 +120,8 @@ async function main() {
     ...process.env,
     DSH_HOME: stateDir,
     SAC_DSH_PROFILE_DIR: profileDir,
-    AISHELL_POSTURE_DECLARE: 'read_only',
-    DSH_PERMISSION_MODE: 'read-only',
+    AISHELL_POSTURE_DECLARE: posture,
+    DSH_PERMISSION_MODE: permissionMode,
     ELECTRON_RUN_AS_NODE: '1'
   };
 

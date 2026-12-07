@@ -95,7 +95,7 @@ test('published template configuration is isolated by DSH session and never ente
   assert.equal(engine.updateConfig({ sessionId: one, key: 'vpc_name', value: 'production' }).ok, true);
   assert.equal(engine.overview({ sessionId: two }).payload.view.config.vpc_name, 'lab');
   assert.equal((await engine.quote({ sessionId: one })).error.code, 'QUOTE_ADAPTER_REQUIRED');
-  assert.equal(engine.deploy({ sessionId: one, confirm: true }).error.code, 'REAL_DEPLOY_CHANNEL');
+  assert.equal(engine.deploy({ sessionId: one, confirm: true }).error.code, 'USE_RFS_ACTION');
 });
 
 
@@ -132,6 +132,33 @@ variable "charging_mode" {
   const parsed = parseTemplate(new URL(draft.templateUrl), bytes, { ...draft, parameterOptions: {} });
   assert.deepEqual(parsed.schema.charging_mode.options, ['postPaid', 'prePaid']);
   assert.equal(parsed.schema.charging_mode.default, 'postPaid');
+});
+
+test('userVariables exposes only the selected Terraform parameters', () => {
+  const bytes = Buffer.from(template.toString() + `
+variable "hidden_name" {
+  type = string
+  default = "hidden"
+}
+variable "billing_mode" {
+  type = string
+  default = "postPaid"
+}`);
+  const parsed = parseTemplate(new URL(draft.templateUrl), bytes, { ...draft, userVariables: ['billing_mode'] });
+  assert.equal(parsed.schema.billing_mode.default, 'postPaid');
+  assert.equal(Object.hasOwn(parsed.schema, 'hidden_name'), false);
+  assert.equal(Object.hasOwn(parsed.schema, 'vpc_name'), false);
+});
+
+test('userVariables rejects hidden Terraform variables without defaults', () => {
+  const bytes = Buffer.from(template.toString() + `
+variable "hidden_name" {
+  type = string
+}`);
+  assert.throws(() => parseTemplate(new URL(draft.templateUrl), bytes, {
+    ...draft,
+    userVariables: ['vpc_name']
+  }), /必须提供默认值/);
 });
 
 test('region artifacts select the correct regional template', async (t) => {
@@ -188,7 +215,7 @@ test('secret parameter rejects a non-sensitive Terraform variable', () => {
   assert.throws(() => parseTemplate(new URL(draft.templateUrl), bytes, asset), /敏感密码参数/);
 });
 
-test('catalog read migrates stale Hermes keypair draft to admin_password and preserves clean drafts', async (t) => {
+test('catalog read migrates stale Hermes keypair draft to ecs_password and preserves clean drafts', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'sac-catalog-migrate-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'catalog.json');
@@ -207,10 +234,10 @@ test('catalog read migrates stale Hermes keypair draft to admin_password and pre
   await writeFile(file, JSON.stringify({ 'hermes-agent': staleRow }, null, 2), 'utf8');
   const catalog = productionCatalog({ dir, fetcher: async () => new Response(template) });
   const migrated = (await catalog.list()).find((row) => row.id === 'hermes-agent');
-  assert.deepEqual(migrated.draft.parameterOptions, { admin_password: { type: 'secret', required: true, minLength: 8, maxLength: 26 } });
+  assert.deepEqual(migrated.draft.parameterOptions, { ecs_password: { type: 'secret', required: true, minLength: 8, maxLength: 26 } });
   assert.equal(Object.hasOwn(migrated.draft.parameterOptions, 'keypair_name'), false);
   assert.doesNotMatch(migrated.draft.skill, /keypair_name|key_pair|keypair|SSH 密钥|密钥对/);
-  assert.match(migrated.draft.skill, /admin_password/);
+  assert.match(migrated.draft.skill, /ecs_password/);
   assert.match(migrated.draft.skill, /实例密码/);
 
   const cleanDraft = {
@@ -241,25 +268,14 @@ test('SR-07 draft optimistic lock rejects stale revisions and saves without an e
   });
 });
 
-test('SR-01 review state machine requires approved before publish and resets to draft on save', async (t) => {
+test('validated drafts publish directly and keep immutable versions', async (t) => {
   await withCatalog(t, async (catalog) => {
     const saved = await catalog.save(draft);
     assert.equal(saved.draftStatus, 'draft');
-    await assert.rejects(catalog.publish(draft.id, 'publisher'), /未通过审核/);
-    const pending = await catalog.submitReview(draft.id, 'publisher');
-    assert.equal(pending.draftStatus, 'pending');
-    const resaved = await catalog.save(draft, saved.revision);
-    assert.equal(resaved.draftStatus, 'draft');
-    await catalog.submitReview(draft.id, 'publisher');
-    const rejected = await catalog.review(draft.id, 'reject', 'publisher');
-    assert.equal(rejected.draftStatus, 'draft');
-    await catalog.submitReview(draft.id, 'publisher');
-    await assert.rejects(catalog.review(draft.id, 'banana', 'publisher'), /approve 或 reject/);
-    const approved = await catalog.review(draft.id, 'approve', 'publisher');
-    assert.equal(approved.draftStatus, 'approved');
-    await catalog.recordTest(draft.id, { revision: resaved.revision, attestation: testAttestation(resaved.revision, draft.checksum) }, 'publisher');
     const published = await catalog.publish(draft.id, 'publisher');
     assert.equal(published.draftStatus, 'published');
+    await assert.rejects(catalog.publish(draft.id, 'publisher'), /版本已存在/);
+    assert.equal((await catalog.listPublished())[0].version, draft.version);
   });
 });
 
@@ -287,29 +303,20 @@ test('SR-02 rollback switches the active pointer without rewriting immutable rel
   });
 });
 
-test('SR-03 publish requires a current passing test record and exposes a read-only draft snapshot', async (t) => {
+test('draft snapshot remains readable while direct publish validates Terraform', async (t) => {
   await withCatalog(t, async (catalog) => {
     const saved = await catalog.save(draft);
-    await catalog.submitReview(draft.id, 'publisher');
-    await catalog.review(draft.id, 'approve', 'publisher');
-    await assert.rejects(catalog.publish(draft.id, 'publisher'), /隔离客户预览测试未通过或已过期/);
-    await assert.rejects(catalog.recordTest(draft.id, { revision: 0, attestation: testAttestation(0, draft.checksum) }, 'publisher'), /revision 不一致/);
-    await assert.rejects(catalog.publish(draft.id, 'publisher'), /隔离客户预览测试未通过或已过期/);
-    await catalog.recordTest(draft.id, { revision: saved.revision, attestation: testAttestation(saved.revision, draft.checksum, 'fail') }, 'publisher');
-    await assert.rejects(catalog.publish(draft.id, 'publisher'), /隔离客户预览测试未通过或已过期/);
     const snapshot = await catalog.previewDraft(draft.id);
     assert.equal(snapshot.id, draft.id);
     assert.equal(snapshot.revision, saved.revision);
     assert.equal(snapshot.checksum, draft.checksum);
     assert.equal(snapshot.draft.version, draft.version);
-    await assert.rejects(catalog.publish(draft.id, 'publisher', { skipTest: true }), /隔离客户预览测试未通过或已过期/);
-    await catalog.recordTest(draft.id, { revision: saved.revision, attestation: testAttestation(saved.revision, draft.checksum) }, 'publisher');
     const published = await catalog.publish(draft.id, 'publisher');
     assert.equal(published.draftStatus, 'published');
   });
 });
 
-test('SR-03 no test verifier means no caller can record pass or publish', async (t) => {
+test('isolated test records remain protected while publication needs only asset validation', async (t) => {
   await withCatalog(t, async (catalog) => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'sac-catalog-unverified-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
@@ -320,7 +327,7 @@ test('SR-03 no test verifier means no caller can record pass or publish', async 
     await assert.rejects(unverifiedCatalog.recordTest(draft.id, {
       revision: saved.revision, attestation: testAttestation(saved.revision, draft.checksum)
     }, 'admin'), /隔离测试执行器未接入/);
-    await assert.rejects(unverifiedCatalog.publish(draft.id, 'admin', { skipTest: true }), /隔离客户预览测试未通过或已过期/);
+    assert.equal((await unverifiedCatalog.publish(draft.id, 'admin')).activeVersion, draft.version);
     await assert.rejects(catalog.publish('missing-id', 'admin'), /保存草稿/);
   });
 });

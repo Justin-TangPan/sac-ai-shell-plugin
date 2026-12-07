@@ -58,7 +58,7 @@ export function createRfsHttpClient({ endpoint, projectId, transport = globalThi
         ok: false,
         error: {
           code: 'RFS_HTTP_ERROR',
-          message: `RFS ${operation} 请求失败，状态码 ${response.status}。`,
+          message: `RFS ${operation} 请求失败，状态码 ${response.status}。${JSON.stringify(response.json || null).slice(0, 500)}`,
           status: response.status,
           body: response.json || null
         }

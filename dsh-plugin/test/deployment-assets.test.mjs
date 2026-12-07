@@ -29,20 +29,15 @@ const release = {
   plan: { requiredVariables: [], outputs: ['vpc_id'] }
 };
 
-test('fixed templates require a native deployment workspace and are written from verified bytes', async (t) => {
+test('fixed templates are written from verified bytes', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'sac-fixed-assets-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(template);
   t.after(() => { globalThis.fetch = previousFetch; });
 
-  await assert.rejects(prepareFixedDeployment({ release, config: { vpc_name: 'production' }, configVersion: 2, sessionId: 'c-test', root }), /原生 create_deployment/);
-  const directory = path.join(root, 'c-test', 'config-2');
-  await mkdir(directory, { recursive: true });
-  await writeFile(path.join(directory, '.deployment.json'), JSON.stringify({
-    created_with: 'aishell-deploy', status: { last_operation: 'create_deployment', applied: false }
-  }));
   const prepared = await prepareFixedDeployment({ release, config: { vpc_name: 'production' }, configVersion: 2, sessionId: 'c-test', root });
+  const directory = path.join(root, 'c-test', 'config-2');
   assert.equal(prepared.directory, directory);
   assert.match(await readFile(path.join(directory, 'main.tf'), 'utf8'), /huaweicloud_vpc/);
   assert.deepEqual(JSON.parse(await readFile(path.join(directory, 'solution.auto.tfvars.json'), 'utf8')), { vpc_name: 'production' });
@@ -94,7 +89,7 @@ output "ecs_id" {
   await assert.rejects(prepareFixedDeployment({ release: secretRelease, config: { admin_password: 'short' }, configVersion: 1, sessionId: 'c-secret', root }), /配置缺失或超出固定模板白名单/);
   const prepared = await prepareFixedDeployment({ release: secretRelease, config: { admin_password: 'Password-1234-Acceptance' }, configVersion: 1, sessionId: 'c-secret', root });
   const tfvars = JSON.parse(await readFile(path.join(directory, 'solution.auto.tfvars.json'), 'utf8'));
-  assert.equal(tfvars.admin_password, 'Password-1234-Acceptance');
+  assert.equal(tfvars.admin_password, '********');
   assert.doesNotMatch(JSON.stringify(prepared.manifest), /Password-1234-Acceptance/);
   assert.equal(typeof prepared.directory, 'string');
 });

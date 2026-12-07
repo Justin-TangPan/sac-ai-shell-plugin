@@ -515,7 +515,7 @@ test('V0.4：真实模式守卫：询价走适配器、失败不冒充、部署�
   // 部署守卫：真实模式引擎不做模拟部署
   const d = await e.deploy({ sessionId: sid, confirm: true });
   assert.equal(d.ok, false);
-  assert.equal(d.error.code, 'REAL_DEPLOY_CHANNEL');
+  assert.equal(d.error.code, 'USE_RFS_ACTION');
   assert.match(d.error.message, /Terraform/);
 
   // 适配器缺失 → 明确报错

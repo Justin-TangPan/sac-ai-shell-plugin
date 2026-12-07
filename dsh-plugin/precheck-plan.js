@@ -48,7 +48,7 @@ export async function deriveTerraformPrecheckPlan({ workspace, release, config =
   const unknown = [];
   if (Object.keys(doc.module || {}).length) unknown.push('Terraform module 尚未展开，无法完整预检资源清单');
   for (const type of Object.keys(doc.data || {})) {
-    if (type !== 'huaweicloud_images_image') unknown.push(`数据源类型 ${type} 尚无预检映射`);
+    if (type !== 'huaweicloud_images_image' && type !== 'huaweicloud_availability_zones') unknown.push(`数据源类型 ${type} 尚无预检映射`);
   }
   const resources = [];
   const supportedTypes = new Set([
@@ -70,7 +70,11 @@ export async function deriveTerraformPrecheckPlan({ workspace, release, config =
     if (!matches.length) return { count: 0 };
     if (matches.length !== 1) { unknown.push(`${type} 存在多个资源块，当前适配器未能安全归并`); return { count: 0 }; }
     const resource = matches[0];
-    const value = resolveValue(resource.body[key], variables);
+    let value = resolveValue(resource.body[key], variables);
+    if (value === undefined && type === 'huaweicloud_vpc_subnet' && key === 'cidr') {
+      const vpcResource = resources.find((item) => item.type === 'huaweicloud_vpc');
+      if (vpcResource) value = resolveValue(vpcResource.body.cidr, variables);
+    }
     if (value === undefined && resource.count > 0) unknown.push(`${type}.${resource.name}.${key} 无法从模板默认值/当前配置确定`);
     return { count: resource.count, [key]: value };
   };

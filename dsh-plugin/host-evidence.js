@@ -137,7 +137,7 @@ export async function readHostDeploymentEvidence({ deploymentsRoot, session, rel
     const instructions = Object.fromEntries(['access_instructions', 'initialization_instructions', 'operations_instructions']
       .flatMap((key) => {
         const item = terraformState?.outputs?.[key];
-        return item?.sensitive === false && typeof item.value === 'string' && item.value.length <= 5000
+        return item && item.sensitive !== true && typeof item.value === 'string' && item.value.length <= 5000
           ? [[key, item.value]] : [];
       }));
     if (cost && !quoteAfterPlan) warnings.push('报价时间未核实或早于当前部署计划；请重新询价。');
@@ -153,6 +153,7 @@ export async function readHostDeploymentEvidence({ deploymentsRoot, session, rel
         applied: hostStatus.applied === true && stateResources.length > 0,
         destroyed: hostStatus.destroyed === true && Array.isArray(terraformState?.resources) && stateResources.length === 0,
         source: 'terraform-state', resourceCount: stateResources.length, resources: stateResources, accessUrl,
+        lastOperation: String(hostStatus.last_operation || ''), lastOperationAt: hostStatus.last_operation_at || null,
         health: 'unknown', instructions
       },
       designCheck: designCheck ? { ok: designCheck.ok === true, checkedAt: designCheck.checked_at || null } : null,
@@ -200,6 +201,6 @@ export async function readHostDeploymentEvidence({ deploymentsRoot, session, rel
     if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') {
       return { available: false, status: 'not-created', warnings: [] };
     }
-    return { available: false, status: 'unreadable', warnings: [] };
+    return { available: false, status: 'unreadable', warnings: [String(error?.message || error)] };
   }
 }

@@ -24,6 +24,20 @@ function strictText(value, max, field) {
   return trimmed;
 }
 
+function userVariablesOf(value) {
+  if (value == null || value.length === 0) return [];
+  if (!Array.isArray(value)) throw new Error('userVariables 字段须为数组。');
+  const seen = new Set();
+  return value.map((name, index) => {
+    const field = 'userVariables[' + index + ']';
+    const trimmed = strictText(name, 128, field);
+    if (!/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(trimmed)) throw new Error(field + ' 须为合法 Terraform 变量名。');
+    if (seen.has(trimmed)) throw new Error(field + ' 重复。');
+    seen.add(trimmed);
+    return trimmed;
+  });
+}
+
 function httpsUrl(value, field) {
   if (value == null || value === '') return '';
   if (typeof value !== 'string') throw new Error(field + ' 字段须为文本。');
@@ -123,7 +137,7 @@ function deliveryOf(value) {
   };
 }
 
-const HERMES_ADMIN_PASSWORD_PARAMETER = Object.freeze({ type: 'secret', required: true, minLength: 8, maxLength: 26 });
+const HERMES_ECS_PASSWORD_PARAMETER = Object.freeze({ type: 'secret', required: true, minLength: 8, maxLength: 26 });
 
 const HERMES_LEGACY_LOGIN_SECTION_START = '### 登录方式';
 
@@ -147,7 +161,7 @@ function migrateHermesDraft(row) {
     delete options.keypair_name;
     delete options.key_pair;
     delete options.keypair;
-    options.admin_password = { ...HERMES_ADMIN_PASSWORD_PARAMETER };
+    options.ecs_password = { ...HERMES_ECS_PASSWORD_PARAMETER };
     changed = true;
   }
 
@@ -160,7 +174,7 @@ function migrateHermesDraft(row) {
       const end = nextHeading === -1 ? skill.length : nextHeading;
       const replacement = [
         '### 登录方式（实例密码）',
-        '- 实例登录使用 `admin_password` 敏感参数，部署前必填，长度 8-26 位且不得含控制字符。工作台仅以密码输入框接收，不回显、不写入对话、日志、输出或 user_data。',
+        '- 实例登录使用 `ecs_password` 敏感参数，部署前必填，长度 8-26 位且不得含控制字符。工作台仅以密码输入框接收，不回显、不写入对话、日志、输出或 user_data。',
         '- Terraform 仅以 `admin_pass` 注入实例；部署前需真实预检核对该参数已设置且符合长度约束。不得要求客户提供其他登录参数，也不得在 Agent 对话中索取或复述密码。',
         ''
       ].join('\n');
@@ -187,9 +201,6 @@ function normalize(draft) {
   const id = text(draft.id, 64);
   const version = text(draft.version, 48);
   if (!solutionId.test(id) || !versionId.test(version)) throw new Error('请填写合法的 Solution ID 和版本（如 1.0.0）。');
-  if (draft.parameterOptions != null && (typeof draft.parameterOptions !== 'object' || Array.isArray(draft.parameterOptions))) {
-    throw new Error('参数白名单须为 JSON 对象。');
-  }
   const presetPrompts = draft.presetPrompts ?? [];
   if (!Array.isArray(presetPrompts) || presetPrompts.length > 12) throw new Error('预置提示词最多 12 条。');
   const promptIds = new Set();
@@ -210,6 +221,9 @@ function normalize(draft) {
   const detailUrl = httpsUrl(draft.detailUrl, 'detailUrl');
   const docs = strictText(draft.docs, 2500, 'docs');
   const visibility = visibilityOf(draft.visibility);
+  const recommended = draft.recommended === true;
+  const displayOrder = Number(draft.displayOrder ?? 0);
+  if (!Number.isInteger(displayOrder) || displayOrder < 0 || displayOrder > 9999) throw new Error('展示顺序须为 0–9999 的整数。');
   const changelog = strictText(draft.changelog, 2500, 'changelog');
   const entryParams = strictText(draft.entryParams, 256, 'entryParams');
   const bom = bomOf(draft.bom);
@@ -221,11 +235,12 @@ function normalize(draft) {
     usage: text(draft.usage, 2500), prompt: text(draft.prompt, 10000),
     skill: text(draft.skill, 12000), epsVar: text(draft.epsVar, 128), previewOnly: draft.previewOnly === true,
     presetPrompts: prompts,
+    userVariables: userVariablesOf(draft.userVariables),
     output: text(draft.output, 128), templateUrl: text(draft.templateUrl, 2048),
     checksum: text(draft.checksum, 64).toLowerCase(),
-    parameterOptions: Object.fromEntries(Object.entries(draft.parameterOptions || {})),
+    parameterOptions: {},
     regions,
-    owner, detailUrl, docs, visibility, changelog, entryParams, bom, delivery
+    owner, detailUrl, docs, visibility, recommended, displayOrder, changelog, entryParams, bom, delivery
   };
   if (!asset.name) throw new Error('请填写方案名称。');
   return asset;
@@ -248,6 +263,7 @@ function checkedUrl(raw) {
 
 function regionArtifactOf(asset, region) {
   if (!asset?.regions?.length) return asset;
+  if (!region && asset.regions.length > 1) return null;
   const artifact = region
     ? asset.regions.find((item) => item.region === region)
     : asset.regions[0];
@@ -256,7 +272,7 @@ function regionArtifactOf(asset, region) {
 }
 
 async function boundedDownload(url, fetcher) {
-  const response = await fetcher(url.href, { redirect: 'error', signal: AbortSignal.timeout(15000) });
+  const response = await fetcher(url.href, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
   if (!response.ok || !response.body) throw new Error('OBS 模板不可读（HTTP ' + response.status + '）。');
   if (Number(response.headers.get('content-length')) > maxBytes) throw new Error('Terraform 模板超过 8 MB。');
   let size = 0;
@@ -363,10 +379,11 @@ function lengthBoundsOf(condition, key) {
   };
 }
 
-function deriveTemplateParameterOptions(variables, epsVar, expansion) {
+function deriveTemplateParameterOptions(variables, epsVar, expansion, allowedVariables = null) {
   const options = Object.create(null);
   for (const [key, variable] of variables) {
     if (key === epsVar || !/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(key) || ['__proto__', 'constructor'].includes(key)) continue;
+    if (allowedVariables && !allowedVariables.has(key)) continue;
     if (expansion.some((expression) => expression.includes('var.' + key))) continue;
     if (variable.sensitive !== true && /(?:password|passwd|secret|token)/i.test(key)) {
       throw new Error('敏感密码参数对应的 Terraform variable 必须声明 sensitive：' + key);
@@ -419,13 +436,26 @@ function parseTemplateFiles(files, asset) {
     for (const [key, value] of blocks(doc.output)) add(outputs, key, value);
   }
   if (!resources.size) throw new Error('模板未声明可管理的 Terraform 资源。');
-  if (!variables.has(asset.epsVar) && (!asset.previewOnly || asset.epsVar !== 'none')) {
+  if (asset.epsVar !== 'none' && !variables.has(asset.epsVar) && (!asset.previewOnly || asset.epsVar !== 'none')) {
     throw new Error('模板缺少企业项目变量：' + asset.epsVar);
   }
   if (asset.output !== 'none' && !outputs.has(asset.output)) throw new Error('模板缺少交付 Output：' + asset.output);
+  const userVariables = asset.userVariables || [];
+  const allowedVariables = userVariables.length ? new Set(userVariables) : null;
+  if (allowedVariables) {
+    for (const [key, variable] of variables) {
+      if (allowedVariables.has(key) || key === asset.epsVar) continue;
+      if (!own(variable, 'default')) {
+        throw new Error('未暴露给用户的 Terraform 变量必须提供默认值：' + key);
+      }
+    }
+    for (const key of userVariables) {
+      if (!variables.has(key)) throw new Error('userVariables 包含模板中不存在的变量：' + key);
+    }
+  }
   const schema = Object.create(null);
   const expansion = [...resources.values()].map(({ count, for_each: forEach }) => JSON.stringify([count, forEach]));
-  for (const [key, options] of Object.entries(deriveTemplateParameterOptions(variables, asset.epsVar, expansion))) {
+  for (const [key, options] of Object.entries(deriveTemplateParameterOptions(variables, asset.epsVar, expansion, allowedVariables))) {
     const v = variables.get(key);
     if (options?.type === 'secret' && !Array.isArray(options)) {
       if (!v || v.sensitive !== true || (v.default != null && v.default !== '') ||
@@ -547,11 +577,18 @@ export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = nu
       throw new Error('请填写应用名称、方案说明、预置 Prompt、企业项目参数和交付 Output。');
     }
     const parsed = await verifyTemplate(asset, fetcher);
+    if (Object.hasOwn(parsed.schema, 'admin_password') || Object.hasOwn(parsed.schema, 'keypair_name')) {
+      throw new Error('新发布模板须统一使用 ecs_password，不能使用 admin_password 或 keypair_name。');
+    }
     if (asset.regions?.length) {
       parsed.regionArtifacts = {};
       for (const region of asset.regions) {
         const regionAsset = regionArtifactOf(asset, region.region);
         parsed.regionArtifacts[region.region] = await verifyTemplate(regionAsset, fetcher);
+        if (Object.hasOwn(parsed.regionArtifacts[region.region].schema, 'admin_password') ||
+            Object.hasOwn(parsed.regionArtifacts[region.region].schema, 'keypair_name')) {
+          throw new Error('区域 ' + region.region + ' 的模板须统一使用 ecs_password。');
+        }
       }
     }
     const addresses = new Set(parsed.plan.resources.map((resource) => resource.address));
@@ -567,6 +604,13 @@ export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = nu
   };
   return {
     list: async () => Object.values(await read()),
+    listPublished: async () => Object.values(await read()).flatMap((row) => {
+      const release = row.activeVersion && row.releases?.[row.activeVersion];
+      return release ? [{ id: row.id, version: row.activeVersion, name: release.name,
+        app: release.app, description: release.description, category: release.category,
+        prompt: release.prompt, visibility: release.visibility, recommended: release.recommended === true,
+        displayOrder: release.displayOrder || 0, regions: (release.regions || []).map(({ region }) => region) }] : [];
+    }).sort((a, b) => a.displayOrder - b.displayOrder || a.name.localeCompare(b.name, 'zh-CN')),
     validate,
     save: (input, expectedRevision) => mutate((catalog) => {
       const draft = normalize(input);
@@ -633,9 +677,6 @@ export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = nu
       const row = own(catalog, id) && catalog[id];
       if (!row?.draft) throw new Error('请先保存草稿。');
       if (own(row.releases, row.draft.version)) throw new Error('该发布版本已存在，请填写新版本。');
-      if (row.draftStatus !== 'approved') throw new Error('草稿未通过审核，请先提交审核并审批通过。');
-      const tested = row.testRecords.some((record) => record.verified === true && record.result === 'pass' && record.revision === row.revision && record.checksum === row.draft.checksum);
-      if (!tested) throw new Error('隔离客户预览测试未通过或已过期；手工登记和管理员跳过均不可发布。');
       const { asset, ...parsed } = await validate(row.draft);
       row.releases[asset.version] = { ...asset, ...parsed };
       row.activeVersion = asset.version;

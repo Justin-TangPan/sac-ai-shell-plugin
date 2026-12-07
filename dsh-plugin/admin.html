@@ -108,15 +108,8 @@ code{background:#f2f4f7;padding:1px 6px;border-radius:5px}
 
 <div id="app" hidden>
   <nav id="sidenav">
-    <div class="nav-group">方案资产</div>
-    <button data-view="assets">方案资产</button>
-    <div class="nav-group">发布管理</div>
-    <button data-view="publish">发布管理</button>
-    <div class="nav-group">系统管理</div>
-    <button data-view="system">操作日志与能力</button>
-    <div class="nav-group">P1 规划（未实现）</div>
-    <button class="soon" data-view="overview" disabled>运营概览</button>
-    <button class="soon" data-view="analytics" disabled>经营分析</button>
+    <button data-view="assets">方案管理</button>
+    <button data-view="publish">发布中心</button>
   </nav>
   <main id="main"></main>
 </div>
@@ -141,6 +134,8 @@ const FIELDS = [
   { k:'category', label:'场景分类', group:'basic' },
   { k:'owner', label:'负责人', group:'basic' },
   { k:'visibility', label:'渠道可见性', group:'basic', kind:'select', options:[['internal_test','internal_test（内测）'],['public','public（公开）']] },
+  { k:'recommended', label:'首页推荐', group:'release', kind:'check' },
+  { k:'displayOrder', label:'展示顺序（数字越小越靠前）', group:'release' },
   { k:'detailUrl', label:'详情页 HTTPS 地址', group:'basic', wide:true },
   { k:'description', label:'方案说明', group:'basic', long:true },
   { k:'templateUrl', label:'Terraform OBS HTTPS 地址', group:'arch', wide:true },
@@ -163,7 +158,7 @@ const JSON_DEFAULTS = {
   regions: [],
   delivery: { nodeMapping: [], stateMapping: {}, healthCheck: { enabled:false, type:'', urlTemplate:'' }, exceptionPolicy: {}, capability: { monitor:false, logs:false, resize:false, uninstall:false }, supportTicket: '' }
 };
-const DEFAULTS = { version:'1.0.0', epsVar:'enterprise_project_id', output:'app_url', visibility:'internal_test', bom:[], delivery: JSON_DEFAULTS.delivery };
+const DEFAULTS = { version:'1.0.0', epsVar:'enterprise_project_id', output:'app_url', visibility:'internal_test', recommended:false, displayOrder:0, bom:[], delivery: JSON_DEFAULTS.delivery };
 
 const state = { username:'', token:'', rows:[], activeId:null, view:'assets', tab:'basic', dirty:false, editingNew:false, editorSeed:{ values:DEFAULTS, clearId:false, bumpVersion:false } };
 const controls = new Map();
@@ -184,9 +179,9 @@ async function api(route, body) {
 function rowOf(id) { return state.rows.find((r) => r.id === id); }
 function statusOf(row) {
   const s = row.draftStatus || 'draft';
-  if (['draft','pending','approved'].includes(s)) return { key:s, label:{draft:'草稿',pending:'待审',approved:'已通过'}[s], cls:s };
   if (row.activeVersion) return { key:'published', label:'已发布', cls:'published' };
   if (Object.keys(row.releases || {}).length) return { key:'offline', label:'已下线', cls:'offline' };
+  if (['draft','pending','approved'].includes(s)) return { key:s, label:{draft:'草稿',pending:'待审',approved:'已通过'}[s], cls:s };
   return { key:'draft', label:'草稿', cls:'draft' };
 }
 const fmt = (iso) => iso ? new Date(iso).toLocaleString('zh-CN', { hour12:false }) : '—';
@@ -378,9 +373,9 @@ function renderEditor() {
       <button id="btn-save">保存草稿</button>
       <button id="btn-validate">校验资产</button>
       <button id="btn-preview">查看草稿元数据</button>
-      <button id="btn-submit" class="primary">提交审核</button>
+      <button id="btn-publish" class="primary">校验并发布</button>
     </div>
-    <p class="hint">提交审核后到「发布管理」进行审核、上线、下线与版本回退。并发保存使用 revision 乐观锁。</p>
+    <p class="hint">先保存草稿，再校验并发布。并发保存使用 revision 乐观锁。</p>
   `;
   buildControls();
   populateEditor(row ? (row.draft || {}) : (state.editorSeed.values || DEFAULTS), row ? { clearId:false, bumpVersion:false } : state.editorSeed);
@@ -410,12 +405,12 @@ function renderEditor() {
     const snap = await api('preview-draft', { id: row.id });
     return '隔离预览未接入，以下仅为草稿元数据：revision=' + snap.revision + '，checksum=' + (snap.checksum || '缺失') + '。这不是客户组件预览，也不产生测试通过记录；发布门禁保持阻断。';
   }));
-  byId('btn-submit').addEventListener('click', run(async () => {
-    if (!row) throw new Error('请先保存草稿再提交审核。');
-    await api('submit-review', { id: row.id });
+  byId('btn-publish').addEventListener('click', run(async () => {
+    if (!row) throw new Error('请先保存草稿再发布。');
+    await api('publish', { id: row.id });
     await load();
     renderAssets();
-    return '已提交审核。';
+    return '资产校验通过，已发布。';
   }));
 }
 
@@ -426,7 +421,7 @@ function readDraft() {
     else out[key] = input.value;
   }
   const currentRow = state.activeId ? rowOf(state.activeId) : null;
-  out.parameterOptions = currentRow?.draft?.parameterOptions || {};
+  out.parameterOptions = {};
   out.bom = safeJson(controls.get('bom').value, []);
   out.regions = safeJson(controls.get('regions').value, []);
   out.delivery = safeJson(controls.get('delivery').value, JSON_DEFAULTS.delivery);
@@ -462,7 +457,7 @@ function renderPublish() {
   const row = state.activeId ? rowOf(state.activeId) : null;
   byId('main').innerHTML = `
     <h1 class="page-title">发布管理</h1>
-    <p class="page-sub">校验记录、审核、上线 / 下线、版本回退与入口生成。</p>
+    <p class="page-sub">发布、下线、版本回退与入口生成。</p>
     <div class="card">
       <h3>选择方案</h3>
       <select id="pub-sel"><option value="">请选择方案</option>${state.rows.map((r) => `<option value="${esc(r.id)}" ${r.id===state.activeId?'selected':''}>${esc((r.draft?.name||r.id))}（${esc(r.id)}）</option>`).join('')}</select>
@@ -485,20 +480,13 @@ function renderPublishDetail() {
       <h3>当前状态</h3>
       <p>草稿状态：<span class="pill ${st.cls}">${st.label}</span> · revision ${row.revision ?? 0} · 线上版本 <code>${esc(row.activeVersion || '—')}</code></p>
       <div class="actions">
-        <button id="p-approve" ${row.draftStatus==='pending'?'':'disabled'}>审核通过</button>
-        <button id="p-reject" ${row.draftStatus==='pending'?'':'disabled'}>审核驳回</button>
-        <button id="p-publish" class="primary" ${row.draftStatus==='approved'?'':'disabled'}>发布上线</button>
+        <button id="p-publish" class="primary" ${row.draft && !row.releases?.[row.draft.version]?'':'disabled'}>校验并发布</button>
         <button id="p-offline" ${row.activeVersion?'':'disabled'}>下线</button>
       </div>
     </div>
     <div class="card">
       <h3>版本回退</h3>
       ${releases.length ? `<div class="entry-line"><select id="p-rollback">${releases.map((v)=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select><button id="p-rollback-btn">回退到选中版本</button></div><p class="hint">回退只切换线上版本指针，不修改已发布快照、不释放客户资源。</p>` : '<p class="muted">暂无已发布版本。</p>'}
-    </div>
-    <div class="card">
-      <h3>校验与测试记录</h3>
-      ${tests.length ? `<table><thead><tr><th>revision</th><th>结果</th><th>校验</th><th>时间</th></tr></thead><tbody>${tests.map((t)=>`<tr><td>${esc(t.revision)}</td><td>${t.result==='pass'?'<span class="pill published">通过</span>':'<span class="pill draft">${esc(t.result)}</span>'}</td><td>${t.verified?'已校验':'—'}</td><td>${esc(fmt(t.at))}</td></tr>`).join('')}</tbody></table>`
-        : '<div class="warnbox">隔离客户预览测试执行器未接入，当前无法生成真实测试记录；发布门禁保持阻断。</div>'}
     </div>
     <div class="card">
       <h3>客户入口</h3>
@@ -513,8 +501,6 @@ function renderPublishDetail() {
     </div>
   `;
   const runP = (fn) => async () => { try { tell(await fn()); } catch (e) { tell(e.message, true); } };
-  byId('p-approve').addEventListener('click', runP(async () => { await api('review', { id: row.id, decision:'approve' }); await load(); renderPublish(); return '已审核通过。'; }));
-  byId('p-reject').addEventListener('click', runP(async () => { await api('review', { id: row.id, decision:'reject' }); await load(); renderPublish(); return '已审核驳回，回到草稿。'; }));
   byId('p-publish').addEventListener('click', runP(async () => { await api('publish', { id: row.id }); await load(); renderPublish(); return '已发布上线。'; }));
   byId('p-offline').addEventListener('click', runP(async () => { await api('offline', { id: row.id }); await load(); renderPublish(); return '已下线。'; }));
   byId('p-rollback-btn')?.addEventListener('click', runP(async () => { const v = byId('p-rollback').value; await api('rollback', { id: row.id, version: v }); await load(); renderPublish(); return '已回退到 ' + v + '。'; }));

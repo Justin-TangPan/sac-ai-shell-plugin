@@ -41,7 +41,13 @@ export function huaweiSign({ method, url, headers = {}, body = '', ak, sk, secur
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([k, v]) => `${encRfc3986(decodeURIComponent(k))}=${encRfc3986(decodeURIComponent(v))}`)
     .join('&');
-  const canonicalUri = u.pathname.split('/').map((seg) => (seg === '' ? '' : encRfc3986(decodeURIComponent(seg)))).join('/') || '/';
+  const encodedPathSegments = u.pathname
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => encRfc3986(decodeURIComponent(seg)));
+  const canonicalUri = u.pathname === '/' || encodedPathSegments.length === 0
+    ? '/'
+    : '/' + encodedPathSegments.join('/') + '/';
   const payload = body == null ? '' : String(body);
   const canonicalRequest = [
     String(method).toUpperCase(), canonicalUri, canonicalQuery,
@@ -290,6 +296,68 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
       } catch (e) {
         return { ok: false, error: { code: 'PARSE_ERROR', message: `BSS 响应解析失败：${e?.message || e}` } };
       }
+    },
+
+    /** Huawei Cloud calculator live price adapter for fixed-solution quotes. */
+    async calculatorPrice({ product, region: regionName, resourceSpecCode, site = 'china' } = {}) {
+      if (!doFetch) return { ok: false, error: { code: 'NO_FETCH', message: '运行时无 fetch 实现' } };
+      const rn = regionName || region;
+      if (!rn || !product || !resourceSpecCode) return { ok: false, error: { code: 'CALC_INPUT_REQUIRED', message: '计算器询价缺少 product/region/resourceSpecCode' } };
+      const base = site === 'intl'
+        ? 'https://portal-intl.huaweicloud.com/api/calculator/rest/cbc/portalcalculatornodeservice/v4/api/productInfo'
+        : 'https://portal.huaweicloud.com/api/calculator/rest/cbc/portalcalculatornodeservice/v4/api/productInfo';
+      const query = new URLSearchParams({
+        urlPath: product,
+        tag: 'general.online.portal',
+        region: rn,
+        tab: 'calc',
+        sign: 'common'
+      });
+      let res;
+      try {
+        res = await doFetch(`${base}?${query}`, {
+          headers: { accept: 'application/json', 'user-agent': 'sac-ai-shell/1.0' }
+        });
+      } catch (error) {
+        return { ok: false, error: { code: 'CALC_FETCH_FAILED', message: String(error?.message || error).slice(0, 200) } };
+      }
+      if (!res.ok) return { ok: false, error: { code: `CALC_HTTP_${res.status}`, message: `华为云价格计算器返回 HTTP ${res.status}` } };
+      let data;
+      try { data = await res.json(); } catch (error) {
+        return { ok: false, error: { code: 'CALC_PARSE_ERROR', message: `价格计算器响应解析失败：${error?.message || error}` } };
+      }
+      const specs = Object.values(data?.product || {}).flat();
+      const target = specs.find((x) => x?.resourceSpecCode === resourceSpecCode)
+        || specs.find((x) => String(x?.resourceSpecCode || '').startsWith(`${resourceSpecCode}.`));
+      if (!target) return { ok: false, error: { code: 'CALC_SPEC_NOT_FOUND', message: `价格计算器未返回 ${product} ${resourceSpecCode}` } };
+      const plans = Array.isArray(target.planList) ? target.planList : [];
+      const monthly = plans.find((x) => String(x?.billingMode || '').toUpperCase() === 'MONTHLY' && x?.amount != null && Number(x.amount) !== 0);
+      const ondemand = plans.find((x) => String(x?.billingMode || '').toUpperCase() === 'ONDEMAND' && x?.amount != null && Number(x.amount) !== 0);
+      const amount = monthly ? Number(monthly.amount) : (ondemand ? Number(ondemand.amount) * 730 : null);
+      if (!Number.isFinite(amount)) return { ok: false, error: { code: 'CALC_PRICE_UNPARSED', message: `价格计算器未返回 ${target.resourceSpecCode} 的可用价格` } };
+      return { ok: true, amount, currency: 'CNY', resourceSpecCode: target.resourceSpecCode, mode: monthly ? 'monthly' : 'ondemand' };
+    },
+
+    async calculatorQuote(items) {
+      const rows = [];
+      let total = 0;
+      for (const it of items || []) {
+        let req = null;
+        let multiplier = 1;
+        if (it.type === 'ecs') req = { product: 'ecs', resourceSpecCode: `${String(it.spec || '').replace(/\.linux$/, '')}.linux` };
+        else if (it.type === 'evs') {
+          const gb = Number(String(it.spec || '').replace(/[^0-9.]/g, ''));
+          req = { product: 'evs', resourceSpecCode: 'SAS' };
+          multiplier = Number.isFinite(gb) && gb > 0 ? gb : 1;
+        } else if (it.type === 'eip') req = { product: 'eip', resourceSpecCode: '5_bgp' };
+        if (!req) return { ok: false, error: { code: 'CALC_UNSUPPORTED_ITEM', message: `询价项 ${it.type} 尚无计算器映射` } };
+        const price = await this.calculatorPrice({ ...req, region: it.region || region });
+        if (!price.ok) return price;
+        const amount = Number((price.amount * multiplier).toFixed(2));
+        total += amount;
+        rows.push({ type: it.type, name: it.name, amount, currency: price.currency, resourceSpecCode: price.resourceSpecCode, mode: price.mode });
+      }
+      return { ok: true, total: total.toFixed(2), currency: 'CNY', items: rows };
     },
 
     /** ECS 配额查询（region 端点）。

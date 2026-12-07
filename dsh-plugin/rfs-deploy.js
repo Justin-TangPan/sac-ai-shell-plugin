@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createCatalogAssetFetcher } from './managed-assets.js';
 import { createRfsBridge } from './rfs-bridge.js';
 
+
 const endpointOf = (region) => `https://aos.${region}.myhuaweicloud.com`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const safeStackPrefix = (value) => String(value || 'solution')
@@ -17,8 +18,39 @@ function varsStructureOf(session) {
     .map(([key, value]) => ({ var_key: key, var_value: String(value) }));
 }
 
-function evidenceOf({ session, stackId, taskId, resources, outputs, destroyed = false }) {
-  const accessUrl = outputs.find((output) => output.name === 'eip_address')?.value || null;
+function secretKeysOf(session) {
+  const schema = session?.release?.schema || {};
+  const fromSchema = Object.entries(schema)
+    .filter(([, field]) => field?.type === 'secret')
+    .map(([key]) => key);
+  const legacyNames = ['ecs_password', 'admin_password'];
+  return [...new Set([...fromSchema, ...legacyNames.filter((name) => Object.hasOwn(schema, name))])];
+}
+
+function missingSecretError(session) {
+  const missing = secretKeysOf(session).filter((key) => !session.config?.[key]);
+  return missing.length ? new Error('缺少实例登录密码，无法执行 RFS 部署。') : null;
+}
+
+function accessUrlOf(session, outputs) {
+  const explicit = session.release?.output;
+  if (explicit) {
+    const found = outputs.find((output) => output.name === explicit);
+    if (found?.value) {
+      const url = String(found.value).match(/https?:\/\/[^\s\u4e00-\u9fa5，。"']+/i)?.[0];
+      if (url) return url;
+      return String(found.value);
+    }
+  }
+  const fallback = outputs.find((output) => ['eip_address', 'access_instructions'].includes(output.name))?.value;
+  return fallback ? String(fallback).match(/https?:\/\/[^\s\u4e00-\u9fa5，。"']+/i)?.[0] || String(fallback) : null;
+}
+
+function evidenceOf({ session, stackId, stackName, taskId, resources, outputs, destroyed = false }) {
+  const sensitiveKeys = new Set(secretKeysOf(session));
+  const safeOutputs = outputs
+    .filter((output) => !sensitiveKeys.has(output.name) && !/password|secret|token|credential/i.test(String(output.name || '')))
+    .map((output) => ({ name: output.name, value: output.value, type: output.value_type || output.type || null }));
   return {
     status: 'verified',
     solutionId: session.release.id,
@@ -27,11 +59,13 @@ function evidenceOf({ session, stackId, taskId, resources, outputs, destroyed = 
     deployment: {
       applied: !destroyed,
       destroyed,
+      region: session.release.region || session.config.region || 'cn-north-4',
       stackId,
       stackName,
       taskId,
       source: 'rfs',
-      accessUrl,
+      accessUrl: accessUrlOf(session, outputs),
+      outputs: safeOutputs,
       resources: resources.map((resource) => ({
         type: resource.logical_resource_type,
         id: resource.physical_resource_id,
@@ -43,7 +77,8 @@ function evidenceOf({ session, stackId, taskId, resources, outputs, destroyed = 
 
 export async function runRfsDeployment({ engine, session, catalogDir, projectId, getCredentials, fetchImpl = globalThis.fetch }) {
   if (!session?.release) throw new Error('当前会话未绑定已发布固定方案。');
-  if (!session.config?.admin_password) throw new Error('缺少实例登录密码，无法执行 RFS 部署。');
+  const secretMissing = missingSecretError(session);
+  if (secretMissing) throw secretMissing;
 
   const region = session.release.region || 'cn-north-4';
   const endpoint = endpointOf(region);
@@ -55,6 +90,7 @@ export async function runRfsDeployment({ engine, session, catalogDir, projectId,
   const stackName = `${safeStackPrefix(session.release.id)}-${Date.now().toString(36)}`;
   const executionPlanName = `${stackName}-plan`;
   const bridge = createRfsBridge({ endpoint, projectId, getCredentials, fetchImpl });
+  const varsStructure = varsStructureOf(session);
 
   const created = await bridge.createStack({
     stackName,
@@ -66,7 +102,7 @@ export async function runRfsDeployment({ engine, session, catalogDir, projectId,
     stackName,
     executionPlanName,
     templateBody,
-    varsStructure: varsStructureOf(session),
+    varsStructure,
     clientRequestId: randomUUID()
   });
   if (!planned.ok) throw new Error(`CreateExecutionPlan failed: ${planned.error?.message || `HTTP ${planned.error?.status}`}`);
@@ -119,6 +155,7 @@ export async function runRfsDeployment({ engine, session, catalogDir, projectId,
   const evidence = evidenceOf({
     session,
     stackId: created.data.stack_id,
+    stackName,
     taskId: applied.data.deployment_id,
     resources: resources.data.stack_resources || [],
     outputs: outputs.data.outputs || []
@@ -135,7 +172,9 @@ export async function runRfsDeployment({ engine, session, catalogDir, projectId,
     deploymentId: applied.data.deployment_id,
     status: stackStatus,
     resourceCount: (resources.data.stack_resources || []).length,
-    outputCount: (outputs.data.outputs || []).length
+    outputCount: (outputs.data.outputs || []).length,
+    accessUrl: evidence.deployment.accessUrl,
+    outputs: evidence.deployment.outputs
   };
 }
 

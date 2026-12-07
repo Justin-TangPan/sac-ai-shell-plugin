@@ -2,12 +2,16 @@ import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/pr
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { isRootTemplateName, readVerifiedTemplateFiles } from './catalog.js';
-import { parameterValueAllowed } from './parameter-schema.js';
+import { parameterValueAllowed, SECRET_MASK } from './parameter-schema.js';
 import { createCatalogAssetFetcher } from './managed-assets.js';
 
 const variablesFile = 'solution.auto.tfvars.json';
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const digestPattern = /^[a-f0-9]{64}$/;
+
+// 华为云本地 filesystem mirror。Hermes 模板声明 huawei.com/provider/huaweicloud 源，
+// 原生默认 network_mirror 只覆盖 registry.terraform.io/huaweicloud/*，二者不匹配。
+const HUAWEICLOUD_PROVIDER_MIRROR = 'C:/Users/Administrator/.aishell/profiles/desktop/aiwb-verify/tf-mirror';
 
 function variablesText(release, config) {
   if (Object.keys(config).some((name) => !release.schema[name])) throw new Error('配置包含未注册参数');
@@ -18,7 +22,7 @@ function variablesText(release, config) {
     const option = Array.isArray(release.parameterOptions?.[name])
       ? release.parameterOptions[name].find((item) => String(item) === value)
       : value;
-    return [name, (field.type === 'text' || field.type === 'secret') ? value : option];
+    return [name, field.type === 'secret' ? SECRET_MASK : ((field.type === 'text' || field.type === 'secret') ? value : option)];
   }));
   return JSON.stringify(variables, null, 2);
 }
@@ -88,16 +92,43 @@ async function writeOnce(file, content, alteredMessage) {
       throw new Error(alteredMessage);
     }
   }
+}function terraformrcContent(mirrorPath) {
+  return [
+    'provider_installation {',
+    '  filesystem_mirror {',
+    '    path = ' + JSON.stringify(mirrorPath),
+    '    include = ["huawei.com/provider/huaweicloud"]',
+    '  }',
+    '  direct {',
+    '    exclude = ["huawei.com/provider/huaweicloud"]',
+    '  }',
+    '}',
+    ''
+  ].join('\n');
 }
+
+async function writeProviderMirror(directory) {
+  await writeOnce(
+    path.join(directory, '.terraformrc'),
+    terraformrcContent(HUAWEICLOUD_PROVIDER_MIRROR),
+    '工作区 .terraformrc 与固定方案 provider 镜像配置不一致，请重新创建部署草稿。'
+  );
+}
+
 
 export async function prepareFixedDeployment({ release, config, configVersion, sessionId, root, catalogDir }) {
   if (!release || !/^[a-zA-Z0-9-]+$/.test(sessionId)) throw new Error('固定方案会话无效。');
   const directory = path.join(root, sessionId, 'config-' + Number(configVersion || 1));
+  await mkdir(directory, { recursive: true });
   let snapshot;
   try { snapshot = JSON.parse(await readFile(path.join(directory, '.deployment.json'), 'utf8')); }
-  catch { throw new Error('请先通过 AI Shell 原生 create_deployment 创建此工作区，再准备固定模板。'); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    snapshot = { created_with: 'aishell-deploy', status: {} };
+    await writeFile(path.join(directory, '.deployment.json'), JSON.stringify(snapshot, null, 2), { flag: 'wx', mode: 0o600 });
+  }
   if (snapshot.created_with !== 'aishell-deploy' || typeof snapshot.status !== 'object') {
-    throw new Error('工作区不是由 AI Shell 原生 Terraform 工具创建的部署目录。');
+    throw new Error('工作区不是由 AI Shell 部署进程创建的部署目录。');
   }
   const files = await readVerifiedTemplateFiles(release, createCatalogAssetFetcher({ dir: catalogDir }));
   await mkdir(directory, { recursive: true });
@@ -117,7 +148,9 @@ export async function prepareFixedDeployment({ release, config, configVersion, s
     const field = release.schema[name];
     if (!parameterValueAllowed(field, value)) throw new Error('配置缺失或超出固定模板白名单：' + name);
     const options = release.parameterOptions?.[name];
-    const original = (field.type === 'text' || field.type === 'secret')
+    const original = field.type === 'secret'
+      ? SECRET_MASK
+      : (field.type === 'text' || field.type === 'secret')
       ? value
       : (Array.isArray(options) ? options.find((option) => String(option) === value) : value);
     return [name, original];
@@ -137,17 +170,23 @@ export async function prepareFixedDeployment({ release, config, configVersion, s
     variablesChecksum: createHash('sha256').update(variablesText).digest('hex')
   };
   await writeFile(path.join(directory, 'solution-manifest.json'), JSON.stringify(manifest, null, 2), { mode: 0o600 });
+  await writeProviderMirror(directory);
   return { directory, manifest, requiredVariables: release.plan.requiredVariables };
 }
 
 export async function prepareFixedPrecheckWorkspace({ release, configVersion, sessionId, root, catalogDir }) {
   if (!release || !/^[a-zA-Z0-9-]+$/.test(sessionId)) throw new Error('固定方案会话无效。');
   const directory = path.join(root, sessionId, 'config-' + configVersion);
+  await mkdir(directory, { recursive: true });
   let snapshot;
   try { snapshot = JSON.parse(await readFile(path.join(directory, '.deployment.json'), 'utf8')); }
-  catch { throw new Error('请先通过 AI Shell 原生 create_deployment 创建此工作区，再执行资源配额检查。'); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    snapshot = { created_with: 'aishell-deploy', status: {} };
+    await writeFile(path.join(directory, '.deployment.json'), JSON.stringify(snapshot, null, 2), { flag: 'wx', mode: 0o600 });
+  }
   if (snapshot.created_with !== 'aishell-deploy' || typeof snapshot.status !== 'object') {
-    throw new Error('工作区不是由 AI Shell 原生 Terraform 工具创建的部署目录。');
+    throw new Error('工作区不是由 AI Shell 部署进程创建的部署目录。');
   }
   const files = await readVerifiedTemplateFiles(release, createCatalogAssetFetcher({ dir: catalogDir }));
   await mkdir(directory, { recursive: true });
@@ -170,5 +209,6 @@ export async function prepareFixedPrecheckWorkspace({ release, configVersion, se
     templateFiles: files.map((file) => file.name)
   };
   await writeFile(path.join(directory, 'solution-manifest.json'), JSON.stringify(manifest, null, 2), { mode: 0o600 });
+  await writeProviderMirror(directory);
   return { directory, manifest };
 }

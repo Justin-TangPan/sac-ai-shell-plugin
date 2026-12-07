@@ -12,5 +12,27 @@ test-results/
 /.security/
 /.codeartsdoer/
 
+# Product prototypes, product design, and delivery documents stay local only.
+/docs/
+/docs-*/
+/Solution_Practice_*.html
+/*.docx
+/目录.txt
+/项目结构说明.md
+/n8n.tf
+/_v11_dump.txt
+/bin.js
+/bin-*.js
+/cli.js
+/index.js
+/dsh_node_modules__*.js
+/dsh-plugin/docs/
+
+# Candidate delivery assets: keep only the DeepSeek Harness Terraform template.
+/candidates/*
+!/candidates/deepseek-harness-cn-north4/
+/candidates/deepseek-harness-cn-north4/*
+!/candidates/deepseek-harness-cn-north4/*.tf
+
 # Terraform 本地工作目录（含本地路径/符号链接）
 **/.terraform/

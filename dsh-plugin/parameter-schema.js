@@ -43,9 +43,10 @@ export function redactValue(schema, key, value) {
  */
 const FIELD_LABELS = {
   region: '区域', billing: '计费模式', spec: '云服务器规格', disk: '系统盘', band: '公网带宽', term: '购买时长',
-  ecs_name: '云服务器名称', ecs_flavor: '云服务器规格', system_disk_size: '系统盘大小', bandwidth_size: '弹性公网带宽',
-  eip_charge_mode: 'EIP 计费模式', charging_mode: '计费模式', charging_unit: '订购周期类型', charging_period: '订购周期',
-  keypair_name: 'SSH 密钥对名称', admin_password: '实例登录密码', vpc_name: 'VPC 名称', security_group_name: '安全组名称',
+  ecs_name: '云服务器名称', ecs_flavor: '云服务器规格', ecs_flavor_id: '云服务器规格', system_disk_size: '系统盘大小',
+  bandwidth_size: '弹性公网带宽', eip_size: '公网带宽', eip_charge_mode: 'EIP 计费模式',
+  charging_mode: '计费模式', charging_unit: '订购周期类型', charging_period: '订购周期',
+  ecs_password: 'ECS 登录密码', admin_password: '实例登录密码', vpc_name: 'VPC 名称', security_group_name: '安全组名称',
   enterprise_project_id: '企业项目', icmp_source_cidr: 'ICMP 来源网段'
 };
 
