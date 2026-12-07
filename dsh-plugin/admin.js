@@ -69,7 +69,7 @@ async function jsonBody(request) {
   const chunks = [];
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 64 * 1024) throw new Error('配置超过 64 KB。');
+    if (size > 16 * 1024 * 1024) throw new Error('配置超过 16 MB。');
     chunks.push(chunk);
   }
   const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -79,6 +79,15 @@ async function jsonBody(request) {
 
 function requireId(body) {
   if (typeof body.id !== 'string' || body.id.length > 64) throw new Error('方案 ID 无效。');
+}
+
+function templateBytesFromBody(template) {
+  if (!template || typeof template !== 'object' || Array.isArray(template)) {
+    throw new Error('请上传 Terraform 模板文件。');
+  }
+  const content = String(template.contentBase64 || '');
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(content)) throw new Error('模板文件编码无效。');
+  return Buffer.from(content, 'base64');
 }
 
 const htmlScript = page.toString('utf8').split('<script>')[1].split('</script>')[0];
@@ -111,6 +120,16 @@ const server = createServer(async (request, response) => {
       return json(404, { error: '操作不存在。' });
     }
     switch (request.url) {
+      case '/api/register': {
+        const body = await jsonBody(request);
+        const result = await catalog.registerLight({
+          name: body.name,
+          prompt: body.prompt,
+          templateName: body.template?.name,
+          templateBytes: templateBytesFromBody(body.template)
+        });
+        return json(200, withEntryLinks(result));
+      }
       case '/api/save': {
         const body = await jsonBody(request);
         const { revision, ...input } = body;

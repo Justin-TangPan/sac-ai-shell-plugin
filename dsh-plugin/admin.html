@@ -53,6 +53,7 @@ input:read-only{background:#f2f4f7;color:#6a7383}
 .grid.two{grid-template-columns:1fr 1fr}
 .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
 .row-actions{display:flex;gap:6px}
+.light-actions{justify-content:flex-start}
 
 /* asset list */
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
@@ -208,12 +209,21 @@ function renderAssets() {
     <h1 class="page-title">方案资产</h1>
     <p class="page-sub">注册、编辑、校验方案资产，并查看草稿元数据。线上版本只读，通过新草稿迭代。</p>
     <div class="card">
+      <h3>轻量注册</h3>
+      <div class="grid two">
+        <label><span>方案名称</span><input id="light-name" maxlength="160" placeholder="例如 DeepSeek Harness 部署"></label>
+        <label><span>预置提示词</span><textarea id="light-prompt" rows="4" maxlength="1000" placeholder="说明方案用途、配置流程和部署方式"></textarea></label>
+        <label><span>Terraform 模板</span><input id="light-template" type="file" accept=".tf,.tf.json,.zip"></label>
+      </div>
+      <div class="actions light-actions"><button class="primary" id="light-submit" type="button">注册并发布</button></div>
+    </div>
+    <div class="card">
       <div class="toolbar">
         <input id="q" placeholder="搜索名称或 Solution ID">
         <select id="f-cat"><option value="">全部分类</option></select>
         <select id="f-status"><option value="">全部状态</option><option value="draft">草稿</option><option value="pending">待审</option><option value="approved">已通过</option><option value="published">已发布</option><option value="offline">已下线</option></select>
         <input id="f-owner" placeholder="负责人">
-        <button class="primary" id="btn-new">注册新方案</button>
+          <button id="btn-new">高级注册</button>
       </div>
       <div id="asset-table"></div>
     </div>
@@ -227,8 +237,32 @@ function renderAssets() {
   byId('f-status').addEventListener('change', renderAssetTable);
   byId('f-owner').addEventListener('input', renderAssetTable);
   byId('btn-new').addEventListener('click', () => guardLeaving(() => startEditor(null)));
+  byId('light-submit').addEventListener('click', run(async () => {
+    const name = byId('light-name').value.trim();
+    const prompt = byId('light-prompt').value.trim();
+    const file = byId('light-template').files?.[0];
+    if (!name) throw new Error('请填写方案名称。');
+    if (!prompt) throw new Error('请填写预置提示词。');
+    if (!file) throw new Error('请选择 Terraform 模板文件。');
+    const contentBase64 = await fileBase64(file);
+    const result = await api('register', { name, prompt, template: { name: file.name, contentBase64 } });
+    await load();
+    state.activeId = result.id;
+    state.editingNew = false;
+    renderAssets();
+    return `${result.draft?.name || result.id} 已注册并发布（${result.activeVersion}）。`;
+  }));
   renderAssetTable();
   renderEditor();
+}
+
+function fileBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = () => reject(new Error('模板文件读取失败，请重新选择。'));
+    reader.readAsDataURL(file);
+  });
 }
 
 function renderAssetTable() {
