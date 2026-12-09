@@ -452,9 +452,9 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
       }
     },
 
-    /** Only return template-compatible commercially offered flavors verified in every
-     * shared central AZ. The template chooses AZ names[0], so a single-AZ catalog
-     * could otherwise advertise an ID that fails at deployment time. */
+    /** Only return template-compatible commercially offered flavors in the AZ
+     * selected by Terraform availability_zones.names[0]. The provider orders
+     * available AZ names alphanumerically. */
     async listSaleableFlavors({ region: regionName, projectId: pid, billingMode = 'postPaid' } = {}) {
       const rn = regionName || region;
       const pj = pid || cachedProjectId;
@@ -464,13 +464,30 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
       const azResponse = await call('GET', `${endpoint}/v1/${pj}/availability-zones`);
       if (!azResponse.ok) return { ok: false, error: azResponse.error, status: azResponse.status };
       let zones;
+      let zoneKinds = [];
+      let rawZoneCount = 0;
       try {
         const rows = JSON.parse(azResponse.text).availability_zones;
         if (!Array.isArray(rows)) throw new Error('缺少 availability_zones');
-        zones = rows.filter((x) => x?.availability_zone_id && x.type === 'Center' && x.mode === 'shared').map((x) => x.availability_zone_id);
+        rawZoneCount = rows.length;
+        zoneKinds = [...new Set(rows.map((x) => `${String(x?.type || 'unknown')}/${String(x?.mode || 'unknown')}`))].slice(0, 8);
+        // Some regions omit `mode` entirely. Keep central AZs with shared or
+        // unspecified mode, then verify the provider's first available AZ.
+        zones = rows.filter((x) => x?.availability_zone_id && x.type === 'Center' && (x.mode === 'shared' || x.mode == null)).map((x) => x.availability_zone_id);
       } catch (error) { return { ok: false, error: { code: 'AZ_PARSE_ERROR', message: String(error.message).slice(0, 160) } }; }
-      if (!zones.length) return { ok: false, error: { code: 'AZ_UNVERIFIED', message: '未取得可核验的共享中心可用区' } };
+      if (!zones.length) return { ok: false, error: { code: 'AZ_UNVERIFIED', message: '未取得可核验的共享中心可用区', evidence: { rawZoneCount, zoneKinds } } };
       if (zones.length > 12) return { ok: false, error: { code: 'AZ_LIMIT', message: '可用区过多，无法安全验证所有可用区' } };
+      const novaResponse = await call('GET', `${endpoint}/v2.1/${pj}/os-availability-zone`);
+      if (!novaResponse.ok) return { ok: false, error: novaResponse.error, status: novaResponse.status };
+      let targetAz;
+      try {
+        const rows = JSON.parse(novaResponse.text).availabilityZoneInfo;
+        if (!Array.isArray(rows)) throw new Error('缺少 availabilityZoneInfo');
+        targetAz = rows.filter((x) => x?.zoneState?.available === true && typeof x.zoneName === 'string')
+          .map((x) => x.zoneName).sort()[0];
+      } catch (error) { return { ok: false, error: { code: 'NOVA_AZ_PARSE_ERROR', message: String(error.message).slice(0, 160) } }; }
+      if (!targetAz || !zones.includes(targetAz)) return { ok: false, error: { code: 'TEMPLATE_AZ_UNVERIFIED', message: 'Terraform 首选可用区无法与 ECS 中心可用区核对。' } };
+      zones = [targetAz];
       const azResults = [];
       for (const az of zones) {
         const rows = [];
@@ -493,8 +510,8 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
         azResults.push(rows);
       }
       return { ok: true, region: rn, projectId: pj, billingMode, zones,
-        options: intersectSaleableFlavors(azResults, billingMode), checkedAt: isoNow(),
-        evidence: { api: 'ECS List AZs + List Flavor Details and Extended Information', azCount: zones.length } };
+        options: intersectSaleableFlavors(azResults, billingMode, zones), checkedAt: isoNow(),
+        evidence: { api: 'ECS List AZs + Nova List AZs + List Flavor Details and Extended Information', targetAz, azCount: zones.length } };
     },
 
     /** ECS 规格可售（ListFlavors 确认存在；ListFlavorSellPolicies 仅适用于竞价计费规格策略）。

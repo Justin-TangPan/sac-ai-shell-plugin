@@ -6,14 +6,25 @@ export function templateAcceptsFlavor(id) {
   return TEMPLATE_FLAVOR_ID.test(String(id || ''));
 }
 
-export function commercialFlavor(flavor, billingMode) {
+function azStatus(extra, targetAz) {
+  const regional = String(extra['cond:operation:status'] || 'normal').toLowerCase();
+  const raw = extra['cond:operation:az'];
+  if (!raw) return regional;
+  if (!targetAz) return null;
+  const matches = String(raw).split(',').map((part) => /^\s*([a-z0-9-]+)\(([a-z_]+)\)\s*$/i.exec(part));
+  if (matches.some((match) => !match)) return null;
+  const selected = matches.find((match) => match[1] === targetAz);
+  return selected ? selected[2].toLowerCase() : regional;
+}
+
+export function commercialFlavor(flavor, billingMode, targetAz = null) {
   if (!flavor || !templateAcceptsFlavor(flavor.id)) return false;
   if (flavor['OS-FLV-DISABLED:disabled'] === true || flavor['os-flavor-access:is_public'] === false) return false;
   const extra = flavor.os_extra_specs || {};
-  const status = String(extra['cond:operation:status'] || 'normal').toLowerCase();
+  const status = azStatus(extra, targetAz);
   if (!['normal', 'promotion'].includes(status)) return false;
   // These constraints require a different purchase path or a privileged role.
-  if (extra['cond:operation:roles'] || extra['cond:operation:az']) return false;
+  if (extra['cond:operation:roles']) return false;
   const charge = String(extra['cond:operation:charge'] || '').toLowerCase();
   if (charge && charge !== (billingMode === 'prePaid' ? 'period' : 'demand')) return false;
   const vcpus = Number(flavor.vcpus);
@@ -21,10 +32,10 @@ export function commercialFlavor(flavor, billingMode) {
   return Number.isFinite(vcpus) && vcpus > 0 && Number.isFinite(memoryGb) && memoryGb > 0;
 }
 
-export function intersectSaleableFlavors(azResults, billingMode) {
+export function intersectSaleableFlavors(azResults, billingMode, zones = []) {
   if (!Array.isArray(azResults) || !azResults.length) return [];
-  const first = azResults[0].filter((flavor) => commercialFlavor(flavor, billingMode));
-  const commonIds = azResults.slice(1).map((rows) => new Set(rows.filter((flavor) => commercialFlavor(flavor, billingMode)).map((flavor) => flavor.id)));
+  const first = azResults[0].filter((flavor) => commercialFlavor(flavor, billingMode, zones[0]));
+  const commonIds = azResults.slice(1).map((rows, index) => new Set(rows.filter((flavor) => commercialFlavor(flavor, billingMode, zones[index + 1])).map((flavor) => flavor.id)));
   return first.filter((flavor) => commonIds.every((ids) => ids.has(flavor.id)))
     .map((flavor) => ({
       id: flavor.id,

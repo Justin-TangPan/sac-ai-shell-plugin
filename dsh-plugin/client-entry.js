@@ -612,6 +612,12 @@ function buildCSS() {
       const [precheckRunning, setPrecheckRunning] = React.useState(false);
       const [flavorCatalog, setFlavorCatalog] = React.useState({ loading: true, options: [], error: null });
       const cfg = v.config || {};
+      const preferredFlavors = new Set(['x1.2u.4g', 'x1.2u.8g', 'x1.4u.8g', 'x1.4u.16g',
+        'x1.8u.16g', 'x1.8u.32g', 'x1.16u.32g', 'x1.16u.64g']);
+      const preferredAvailable = flavorCatalog.options.filter((option) => preferredFlavors.has(option.id));
+      const visibleFlavors = [...new Map((preferredAvailable.length ? preferredAvailable : flavorCatalog.options.slice(0, 8))
+        .concat(flavorCatalog.options.filter((option) => option.id === cfg.ecs_flavor_id))
+        .map((option) => [option.id, option])).values()];
       const schema = v.schema || {};
       const locked = v.configLocked;
       const val = v.validation || { ok: true, errors: [] };
@@ -647,10 +653,10 @@ function buildCSS() {
                 h('label', k === 'ecs_flavor_id' ? { htmlFor: 'aiwb-param-ecs-flavor' } : null, f.label || k),
                 f.type === 'secret' ? h(SecretParameterInput, { key: v.conversation.id + ':' + k, sessionId: v.conversation.id, name: k, field: f, configured: Boolean(cfg[k]), disabled: locked || busy, saveValue: value => saveSecret(k, value) }) : k === 'ecs_flavor_id' && v.solution.published ? h(React.Fragment, null,
                   h('select', { id: 'aiwb-param-ecs-flavor', className: 'aiwb2-sel', style: { width: '100%' }, value: String(cfg[k] || ''),
-                    disabled: locked || busy || flavorCatalog.loading || !flavorCatalog.options.length,
+                    disabled: locked || busy || flavorCatalog.loading || !visibleFlavors.length,
                     onChange: (e) => act('set', { key: k, value: e.target.value }) },
-                    !flavorCatalog.options.some((o) => o.id === cfg[k]) ? h('option', { value: String(cfg[k] || '') }, flavorCatalog.loading ? '正在查询可售规格…' : `当前配置 ${cfg[k] || '未选择'}（未核验）`) : null,
-                    flavorCatalog.options.map((o) => h('option', { key: o.id, value: o.id }, o.label))),
+                    !visibleFlavors.some((o) => o.id === cfg[k]) ? h('option', { value: String(cfg[k] || '') }, flavorCatalog.loading ? '正在查询可售规格…' : `当前配置 ${cfg[k] || '未选择'}（未核验）`) : null,
+                    visibleFlavors.map((o) => h('option', { key: o.id, value: o.id }, o.label))),
                   flavorCatalog.error ? h('div', { role: 'status', className: 'aiwb2-warn' }, flavorCatalog.error) : null)
                   : f.type === 'text' ? h('input', {
                   type: 'text', defaultValue: String(cfg[k]), key: String(cfg[k]), maxLength: f.maxLength,

@@ -14,6 +14,8 @@ test('template validation and billing constraints exclude unsuitable flavors', (
   assert.equal(commercialFlavor(flavor('x1.4u.8g', { 'cond:operation:status': 'sellout' }), 'prePaid'), false);
   assert.equal(commercialFlavor(flavor('x1.4u.8g', { 'cond:operation:status': 'obt' }), 'prePaid'), false);
   assert.equal(commercialFlavor({ ...flavor('x1.4u.8g'), 'os-flavor-access:is_public': false }, 'postPaid'), false);
+  assert.equal(commercialFlavor(flavor('x1.4u.8g', { 'cond:operation:status': 'abandon', 'cond:operation:az': 'cn-north-4a(normal),cn-north-4b(sellout)' }), 'postPaid', 'cn-north-4a'), true);
+  assert.equal(commercialFlavor(flavor('x1.4u.8g', { 'cond:operation:status': 'abandon', 'cond:operation:az': 'cn-north-4a(normal),cn-north-4b(sellout)' }), 'postPaid', 'cn-north-4b'), false);
 });
 
 test('only flavors commercially present in every AZ are offered', () => {
@@ -33,8 +35,13 @@ test('cloud API queries account AZs and all flavor pages through native read bri
     nativeRequest: async ({ url }) => {
       urls.push(url);
       if (url.endsWith('/availability-zones')) return { status: 200, body: { availability_zones: [
-        { availability_zone_id: 'cn-north-4a', type: 'Center', mode: 'shared' },
-        { availability_zone_id: 'cn-north-4b', type: 'Center', mode: 'shared' }
+        { availability_zone_id: 'cn-north-4a', type: 'Center' },
+        { availability_zone_id: 'cn-north-4b', type: 'Center', mode: 'shared' },
+        { availability_zone_id: 'cn-north-4d', type: 'Center', mode: 'dedicated' }
+      ] } };
+      if (url.endsWith('/os-availability-zone')) return { status: 200, body: { availabilityZoneInfo: [
+        { zoneName: 'cn-north-4b', zoneState: { available: true } },
+        { zoneName: 'cn-north-4a', zoneState: { available: true } }
       ] } };
       return { status: 200, body: { flavors: [flavor('x1.4u.8g')] } };
     }
@@ -44,8 +51,9 @@ test('cloud API queries account AZs and all flavor pages through native read bri
   assert.equal(result.ok, true);
   assert.deepEqual(result.options.map((x) => x.id), ['x1.4u.8g']);
   assert.equal(urls.length, 3);
-  assert.match(urls[1], /availability_zone=cn-north-4a/);
-  assert.match(urls[2], /availability_zone=cn-north-4b/);
+  assert.match(urls[1], /os-availability-zone/);
+  assert.match(urls[2], /availability_zone=cn-north-4a/);
+  assert.equal(result.evidence.targetAz, 'cn-north-4a');
 });
 
 test('AZ lookup failure cannot produce an unverified static list', async () => {

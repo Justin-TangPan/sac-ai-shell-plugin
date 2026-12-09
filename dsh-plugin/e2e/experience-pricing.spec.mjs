@@ -17,6 +17,11 @@ test('customer home hides operator surfaces and published configuration uses ver
   await panel.getByRole('button', { name: '下一步：资源选购', exact: true }).click();
   await expect(panel.getByRole('combobox', { name: '云服务器规格' })).toBeVisible();
   await expect(panel.getByRole('textbox', { name: '云服务器规格' })).toHaveCount(0);
+  const flavorSelect = panel.getByRole('combobox', { name: '云服务器规格' });
+  await expect(flavorSelect).toBeEnabled({ timeout: 30000 });
+  expect(await flavorSelect.locator('option').count()).toBeGreaterThan(0);
+  expect(await flavorSelect.locator('option').count()).toBeLessThanOrEqual(9);
+  await expect(flavorSelect).toHaveValue('x1.4u.8g');
   await expect(panel.getByRole('region', { name: '公开价参考' })).toContainText(/按需计费参考|包月计费参考/);
   await expect(panel.getByRole('region', { name: '公开价参考' })).toContainText(/\/小时|\/月|价格暂不可用|查询失败/);
   const footer = await panel.locator('.aiwb2-foot').boundingBox();
