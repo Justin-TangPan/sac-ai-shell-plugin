@@ -91,7 +91,7 @@ function templateBytesFromBody(template) {
 }
 
 const htmlScript = page.toString('utf8').split('<script>')[1].split('</script>')[0];
-const scriptHash = createHash('sha256').update(htmlScript).digest('base64');
+const scriptHash = createHash('sha256').update(htmlScript.replace(/\r\n?/g, '\n')).digest('base64');
 const server = createServer(async (request, response) => {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');

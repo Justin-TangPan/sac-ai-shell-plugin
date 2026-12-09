@@ -93,6 +93,7 @@ export function createRfsBridge({
 
   return {
     client,
+    async listStacks(options) { return client.listStacks(options); },
     async createStack(options) {
       return client.createStack(options);
     },

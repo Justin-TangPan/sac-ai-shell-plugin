@@ -1,0 +1,9 @@
+import {test,expect} from '@playwright/test';import {createHash} from 'node:crypto';
+test('admin password login runs under CSP and rejects wrong credentials',async({page,request},info)=>{
+ const adminUrl=process.env.SAC_TEST_ADMIN_URL || 'http://127.0.0.1:6001/';
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error'&&/Content Security Policy|script-src/i.test(m.text()))errors.push(m.text());});
+ const response=await request.get(adminUrl);const html=await response.text();const script=html.split('<script>')[1].split('</script>')[0].replace(/\r\n?/g,'\n');const hash=createHash('sha256').update(script).digest('base64');expect(response.headers()['content-security-policy']).toContain('sha256-'+hash);
+ await page.goto(adminUrl);await expect(page.locator('#username')).toBeHidden();await page.locator('#password').fill('incorrect-password');await page.getByRole('button',{name:'登录',exact:true}).click();await expect(page.locator('#status')).toContainText('请使用管理员密码登录');await expect(page.locator('#signin')).toBeVisible();await page.screenshot({path:info.outputPath('wrong-password.png'),fullPage:true,mask:[page.locator('#password')]});
+ await page.locator('#password').fill('1234');await page.locator('#password').press('Enter');await expect(page.locator('#app')).toBeVisible();await expect(page.locator('#signin')).toBeHidden();await expect(page.locator('#status')).toContainText('登录成功');await expect(page.locator('#password')).toHaveValue('');await expect(page.getByText('DeepSeek Harness 部署',{exact:true}).first()).toBeVisible();await page.screenshot({path:info.outputPath('admin-logged-in.png'),fullPage:true});expect(errors).toEqual([]);
+ const unauthorized=await request.get(new URL('/api/catalog',adminUrl).href);expect(unauthorized.status()).toBe(401);
+});

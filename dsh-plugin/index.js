@@ -1,3 +1,5 @@
+import { readRfsDiagnostics, readInstanceStackState } from './rfs-diagnostics.js';
+import { createRfsBridge } from './rfs-bridge.js';
 // index.js — Host 半（V0.2）
 // 职责：3 个 Agent 工具 + /workbench 人工命令 + /wb 面板命令族（同一引擎 = 单一事实源）
 //      + 方案 Prompt 注入（systemPrompt.section）+ V2.6 业务埋点接线 + webServer 兜底 API。
@@ -61,9 +63,13 @@ function compact(v) {
     conversation: v.conversation,
     config: v.config,
     configLocked: v.configLocked,
+    rfsSubmission: v.rfsSubmission || null,
+    previousDeployments: v.previousDeployments || [],
     quote: v.quote ? { status: v.quote.status, total: v.quote.total, unit: v.quote.unit, items: v.quote.items, expiresAt: v.quote.expiresAt } : null,
     validation: v.validation,
     task: v.task ? {
+      diagnostics: v.task.diagnostics || null, stackName: v.task.stackName || null,
+      id: v.task.id, source: v.task.source, submittedAt: v.task.submittedAt, finishedAt: v.task.finishedAt,
       status: v.task.status, currentStep: v.task.currentStep, total: v.task.steps?.length || v.task.total || 0,
       steps: v.task.steps, failCode: v.task.failCode, failMessage: v.task.failMessage,
       externalTaskId: v.task.externalTaskId, stackId: v.task.stackId, repair: v.task.repair,
@@ -121,7 +127,7 @@ function buildPromptSection(engine, dshSessionId, terraformBinary) {
     '此对话已关联固定方案业务会话 ' + session.id + '，用 solution_workbench 查看或修改允许的参数。工作台的结构化状态是配置与执行结果的依据。',
     '固定方案只能调整已发布模板允许的参数。禁止改写 Terraform、增删资源拓扑，也不得绕过方案预检、授权和部署通道。',
     '首次从方案链接进入时只展示方案用途、场景、架构和下一步操作；只用 overview 读取面板数据，不展示参数细节。用户明确要求后再进入询价、预检或部署。',
-    '', 
+    '',
     includeDeliveryRules && asset ? '固定方案交付口径：真实执行使用华为云 RFS（solution_deploy action=rfs）及宿主审批门禁；部署前必须完成变量校验、资源配额与真实报价，并取得用户明确同意。禁止 Terraform CLI 或通用 OpenAPI 写入绕过 RFS 部署流程。' : '',
     session.instanceId ? '当前会话关联实例 ' + session.instanceId + '。请用 solution_instances action=get 确认实例来源与状态。' : '',
     asset ? '方案 ' + asset.name + '，' + (asset.draftPreview ? '未发布草稿隔离预览版本 ' : '发布版本 ') + asset.assetVersion + '，校验摘要 ' + asset.checksum + '。' : '当前为内置演示方案。',
@@ -287,7 +293,7 @@ export function apply(ctx, config = {}) {
     publishedValidate: (c, { sol }) => {
       const errors = [];
       for (const [key, field] of Object.entries(sol.schema || {})) {
-        if (!parameterValueAllowed(field, c.config[key])) errors.push({ code: 'PARAM_OUT_OF_SCHEMA', message: `参数「${field.label || key}」缺失或超出固定模板白名单。` });
+        if (field?.type !== 'secret' && !parameterValueAllowed(field, c.config[key])) errors.push({ code: 'PARAM_OUT_OF_SCHEMA', message: `参数「${field.label || key}」缺失或超出固定模板白名单。` });
       }
       for (const error of precheckGateErrors(c)) errors.push(error);
       return { errors };
@@ -307,7 +313,7 @@ export function apply(ctx, config = {}) {
           for (const r of d.resources) if (!r.name) errors.push({ code: 'DESIGN_INVALID', message: '方案存在未命名资源' });
         } else {
           for (const [k, f] of Object.entries(sol.schema)) {
-            if (!parameterValueAllowed(f, c.config[k])) errors.push({ code: 'PARAM_OUT_OF_SCHEMA', message: `参数「${f.label}」的值 ${c.config[k]} 不在固定模板允许范围内` });
+            if (f?.type !== 'secret' && !parameterValueAllowed(f, c.config[k])) errors.push({ code: 'PARAM_OUT_OF_SCHEMA', message: `参数「${f.label}」的值 ${c.config[k]} 不在固定模板允许范围内` });
           }
         }
         // 固定模板（release）会话：真实预检证据门——缺失/过期/未知/失败均阻断部署
@@ -464,6 +470,45 @@ export function apply(ctx, config = {}) {
     return { ...args, sessionId: session.id };
   };
 
+  const instanceReads = new Map();
+  const refreshInstanceStates = async (ids) => {
+    const rows = ids || (engine.mine({}).payload?.instances || []).filter(i => i.simulated === false && i.state !== 'uninstalled').map(i => i.instanceId);
+    await Promise.all(rows.map(async id => {
+      const i = engine.instance({ id }).payload?.instance;
+      if (!i || i.simulated !== false || i.source !== 'rfs' || !i.stackId || !i.stackName || i.state === 'uninstalled') return;
+      if (i.cloudCheck?.checkedAt && Date.now() - Date.parse(i.cloudCheck.checkedAt) < 60000) return;
+      if (instanceReads.has(id)) return instanceReads.get(id);
+      const query = (async () => {
+        let evidence;
+        try {
+          const project = await cloud.discoverProject(i.region || 'cn-north-4'); if (!project.ok) throw Error('project unavailable');
+          const bridge = createRfsBridge({endpoint:'https://aos.'+(i.region||'cn-north-4')+'.myhuaweicloud.com',projectId:project.projectId,getCredentials:resolveHuaweiCreds});
+          evidence = await readInstanceStackState({bridge,stackId:i.stackId,stackName:i.stackName});
+        } catch { evidence = {status:'query_failed',checkedAt:new Date().toISOString(),reason:'云端状态查询未成功，当前资源状态待核验。'}; }
+        engine.recordInstanceCloudCheck({instanceId:id,evidence});
+      })(); instanceReads.set(id,query);try {await query;}finally{instanceReads.delete(id);}
+    }));
+  };
+  const diagnosticReads = new Map();
+  const refreshRfsDiagnostics = async (session) => {
+    const task = engine.overview({ sessionId: session.id }).payload?.view?.task;
+    if (task?.source !== 'rfs' || task.status !== 'failed' || !task.stackId) return;
+    if (task.diagnostics?.status === 'complete') return;
+    if (task.diagnostics?.queriedAt && Date.now() - Date.parse(task.diagnostics.queriedAt) < 30000) return;
+    if (diagnosticReads.has(task.stackId)) return diagnosticReads.get(task.stackId);
+    const read = (async () => {
+      try {
+        const project = await cloud.discoverProject(session.release.region || 'cn-north-4');
+        if (!project.ok) throw Error(project.error.message);
+        const bridge = createRfsBridge({ endpoint: 'https://aos.' + (session.release.region || 'cn-north-4') + '.myhuaweicloud.com', projectId: project.projectId, getCredentials: resolveHuaweiCreds });
+        const diagnostics = await readRfsDiagnostics({ bridge, stackId: task.stackId, stackName: task.stackName, deploymentId: task.externalTaskId, secrets: Object.entries(session.release.schema || {}).filter(([,f])=>f.type==='secret').map(([k])=>session.config?.[k]) });
+        engine.saveRfsDiagnostics({ sessionId: session.id, diagnostics });
+      } catch (error) {
+        engine.saveRfsDiagnostics({ sessionId: session.id, diagnostics: { stackId: task.stackId, status: 'unavailable', queriedAt: new Date().toISOString(), failures: [], events: [], resources: [], errors: ['无法读取 RFS 日志，请稍后重试。'] } });
+      }
+    })(); diagnosticReads.set(task.stackId, read);
+    try { await read; } finally { diagnosticReads.delete(task.stackId); }
+  };
   const rfsSessionForPanel = (sid, dsh) => {
     const raw = dsh ? engine.boundSession(dsh) : null;
     if (!raw?.release) return null;
@@ -479,13 +524,21 @@ export function apply(ctx, config = {}) {
       ? '一键清理会删除 RFS 资源栈及关联资源，必须取得用户明确同意。'
       : '真实 RFS 部署必须先展示资源、费用和影响，并取得用户明确同意。');
     const view = engine.overview({ sessionId: session.id }).payload?.view;
+    if (kind === 'rfs' && view?.instance?.cloudCheck?.status === 'stack_missing') return fail('RESOURCES_RECONCILIATION_REQUIRED', '原资源栈已不存在，请先核验关联资源归属；如需重新部署，请新建独立部署会话。');
+    if (kind === 'rfs' && (view?.task?.status === 'running' || (!view?.task && view?.rfsSubmission?.status === 'submitting'))) return fail('DUPLICATE_TASK', '当前部署任务仍在执行，请在第三步查看进度，不要重复提交。');
+    const reject = (result) => {
+      if (kind === 'rfs') engine.recordRfsSubmission({ sessionId: session.id, error: result.error || { code: 'VALIDATION_FAILED', message: '部署校验未通过，请查看检查详情。' } });
+      return result;
+    };
+    if (kind === 'rfs') engine.recordRfsSubmission({ sessionId: session.id });
+    if (kind === 'rfs' && Object.entries(session.release.schema || {}).some(([key, field]) => field.type === 'secret' && field.required !== false && !session.config?.[key])) return reject(fail('DEPLOYMENT_PASSWORD_REQUIRED', '本次部署缺少实例登录密码，请返回资源选购填写后重新确认。'));
     const validation = engine.validate({ sessionId: session.id });
-    if (!validation.ok) return validation;
+    if (!validation.ok) return reject(validation);
     if (!view?.quote || view.quote.status !== 'valid') {
-      return fail('QUOTE_REQUIRED', '请先完成与当前配置一致的真实报价。');
+      return reject(fail('QUOTE_REQUIRED', '请先完成与当前配置一致的真实报价。'));
     }
     const projectIdResult = await cloud.discoverProject(session.release?.region || 'cn-north-4');
-    if (!projectIdResult.ok) return fail('RFS_PROJECT_UNAVAILABLE', projectIdResult.error.message);
+    if (!projectIdResult.ok) return reject(fail('RFS_PROJECT_UNAVAILABLE', projectIdResult.error.message));
     try {
       if (kind === 'cleanup') {
         const result = await runRfsCleanup({
@@ -505,6 +558,7 @@ export function apply(ctx, config = {}) {
       });
       return { ok: true, payload: { ...result, view: engine.overview({ sessionId: session.id }).payload.view } };
     } catch (error) {
+      if (kind === 'rfs') engine.reportRfsProgress({ sessionId: session.id, step: engine.overview({ sessionId: session.id }).payload?.view?.task?.currentStep || 0, status: 'failed', message: error.message });
       return fail(kind === 'cleanup' ? 'RFS_CLEANUP_FAILED' : 'RFS_DEPLOY_FAILED', error.message);
     }
   };
@@ -878,8 +932,8 @@ export function apply(ctx, config = {}) {
           case 'ops': r = engine.ops({ sessionId: q('sid') }); break;
           case 'dshsessions': r = engine.dshSessions({ sessionId: q('sid') }); break;
           case 'newsession': r = engine.newSession({ solutionId: q('solution_id') || undefined }); break;
-          case 'mine': r = engine.mine({ q: q('q'), status: q('status'), solutionType: q('type') }); break;
-          case 'instance': r = engine.instance({ id: q('id') }); break;
+          case 'mine': await refreshInstanceStates(); r = engine.mine({ q: q('q'), status: q('status'), solutionType: q('type') }); break;
+          case 'instance': await refreshInstanceStates([q('id')]); r = engine.instance({ id: q('id') }); break;
           case 'openops': r = engine.openOperation({ instanceId: q('id'), dshSessionId: q('dsh') }); break;
           case 'redeploy': {
             const previous = engine.releaseForInstance(q('id'));
@@ -937,6 +991,8 @@ export function apply(ctx, config = {}) {
         // wrap() 展开压缩视图；面板表单还需要 Schema/默认值/预置提示词（overview/entry 才携带）
         let hostDeployment;
         if (action === 'get' && evidenceSession?.release) {
+          if (evidenceSession.instanceId) await refreshInstanceStates([evidenceSession.instanceId]);
+          await refreshRfsDiagnostics(engine.deploymentSession(evidenceSession));
           hostDeployment = await readHostDeploymentEvidence({
             deploymentsRoot: path.join(path.dirname(cfg.dataFile), 'deployments'),
             session: engine.deploymentSession(evidenceSession),

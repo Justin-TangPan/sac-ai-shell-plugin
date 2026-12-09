@@ -21,6 +21,7 @@ import {
 } from './rfs-api.js';
 
 const successStatuses = {
+  listStacks: [200],
   createStack: [201],
   createExecutionPlan: [202],
   applyExecutionPlan: [202],
@@ -93,6 +94,9 @@ export function createRfsHttpClient({
   };
 
   return {
+    async listStacks({ marker, limit, clientRequestId } = {}) {
+      return invoke('listStacks', withRfsQuery(rfsCreateStackUrl(endpoint, projectId), { marker, limit }), buildRfsListStackEventsRequest({ clientRequestId }));
+    },
     async createStack(options = {}) {
       return invoke('createStack', rfsCreateStackUrl(endpoint, projectId), buildRfsCreateStackRequest(options));
     },

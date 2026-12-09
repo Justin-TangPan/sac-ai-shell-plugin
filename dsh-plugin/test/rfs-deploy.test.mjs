@@ -34,7 +34,9 @@ const notFound = () => ({
 
 test('RFS deployment retries transient polling failures before registering the instance', async () => {
   const syncedEvidence = [];
+  const progress = [];
   const engine = {
+    reportRfsProgress: (event) => progress.push(event),
     syncHostDeployment({ evidence }) {
       syncedEvidence.push(evidence);
       return true;
@@ -74,6 +76,8 @@ test('RFS deployment retries transient polling failures before registering the i
   assert.equal(syncedEvidence.length, 1);
   assert.equal(syncedEvidence[0].deployment.stackId, 'stack-1');
   assert.equal(createStackOptions.description, '解决方案控制台');
+  assert.deepEqual(progress.map(x=>x.step), [0,1,2,3,3,4,5]);
+  assert.equal(progress.at(-1).status, 'succeeded');
 });
 
 test('RFS cleanup waits through transient metadata failures before marking deletion complete', async () => {
@@ -130,4 +134,20 @@ test('RFS cleanup never treats a non-404 metadata failure as deletion success', 
     }),
     /access denied/
   );
+});
+
+test('RFS deployment failure reads and saves resource-level cloud diagnostics', async () => {
+  let saved;
+  const engine={reportRfsProgress(){},saveRfsDiagnostics({diagnostics}){saved=diagnostics;}};
+  const bridge={
+    createStack:async()=>({ok:true,data:{stack_id:'failed-stack'}}),
+    createExecutionPlan:async()=>({ok:true,data:{execution_plan_id:'plan'}}),
+    getExecutionPlanMetadata:async()=>({ok:true,data:{status:'AVAILABLE'}}),
+    applyExecutionPlan:async()=>({ok:true,data:{deployment_id:'deployment'}}),
+    getStackMetadata:async()=>({ok:true,data:{status:'DEPLOYMENT_FAILED'}}),
+    listStackEvents:async()=>({ok:true,data:{stack_events:[{event_type:'CREATION_FAILED',resource_type:'huaweicloud_vpc',resource_name:'vpc',event_message:'VPC.0115 The router name has exist'}]}}),
+    listStackResources:async()=>({ok:true,data:{stack_resources:[]}})
+  };
+  await assert.rejects(runRfsDeployment({engine,session:deploymentSession(),catalogDir:null,projectId:'project',bridge,sleepImpl:noSleep,fetchImpl:async()=>new Response('terraform {}')}),/DEPLOYMENT_FAILED/);
+  assert.equal(saved.stackId,'failed-stack');assert.equal(saved.failures[0].code,'VPC.0115');assert.equal(saved.failures[0].resource,'huaweicloud_vpc.vpc');
 });

@@ -1,3 +1,4 @@
+import { readRfsDiagnostics } from './rfs-diagnostics.js';
 import { randomUUID } from 'node:crypto';
 import { createCatalogAssetFetcher } from './managed-assets.js';
 import { createRfsBridge } from './rfs-bridge.js';
@@ -95,6 +96,8 @@ export async function runRfsDeployment({
   const secretMissing = missingSecretError(session);
   if (secretMissing) throw secretMissing;
 
+  const progress = (step, message, extra = {}) => engine.reportRfsProgress?.({ sessionId: session.id, step, message, ...extra });
+  progress(0, '正在读取已发布固定模板');
   const region = session.release.region || 'cn-north-4';
   const endpoint = endpointOf(region);
   const fetcher = createCatalogAssetFetcher({ dir: catalogDir, fetcher: fetchImpl });
@@ -107,6 +110,7 @@ export async function runRfsDeployment({
   const bridge = providedBridge ?? createRfsBridge({ endpoint, projectId, getCredentials, fetchImpl });
   const varsStructure = varsStructureOf(session);
 
+  progress(1, '正在提交 RFS 资源栈');
   const created = await bridge.createStack({
     stackName,
     description: '解决方案控制台',
@@ -114,6 +118,7 @@ export async function runRfsDeployment({
   });
   if (!created.ok) throw new Error(`CreateStack failed: ${created.error?.message || `HTTP ${created.error?.status}`}`);
 
+  progress(2, '正在生成 RFS 执行计划', { stackId: created.data.stack_id, stackName });
   const planned = await bridge.createExecutionPlan({
     stackName,
     executionPlanName,
@@ -144,6 +149,7 @@ export async function runRfsDeployment({
   }
   if (planStatus !== 'AVAILABLE') throw new Error(`执行计划未就绪：${planStatus || 'UNKNOWN'}`);
 
+  progress(3, '执行计划已就绪，正在提交资源部署');
   const applied = await bridge.applyExecutionPlan({
     stackName,
     executionPlanName,
@@ -167,11 +173,19 @@ export async function runRfsDeployment({
       }
       continue;
     }
+    if (stackStatus !== metadata.data.status) progress(3, 'RFS 资源栈状态：' + metadata.data.status, { externalTaskId: applied.data.deployment_id });
     stackStatus = metadata.data.status;
     if (/DEPLOYMENT_(COMPLETE|FAILED)$/.test(stackStatus)) break;
   }
-  if (stackStatus !== 'DEPLOYMENT_COMPLETE') throw new Error(`RFS 部署未完成：${stackStatus || 'UNKNOWN'}`);
+  if (stackStatus !== 'DEPLOYMENT_COMPLETE') {
+    try {
+      const diagnostics = await readRfsDiagnostics({ bridge, stackId: created.data.stack_id, stackName, deploymentId: applied.data.deployment_id, secrets: secretKeysOf(session).map(key=>session.config?.[key]) });
+      engine.saveRfsDiagnostics?.({ sessionId: session.id, diagnostics });
+    } catch { /* The get view retries read-only diagnostics and exposes unavailable status. */ }
+    throw new Error(`RFS 部署未完成：${stackStatus || 'UNKNOWN'}`);
+  }
 
+  progress(4, '资源部署成功，正在读取 Outputs 并登记实例');
   const [resources, outputs] = await Promise.all([
     bridge.listStackResources({ stackName, stackId: created.data.stack_id, clientRequestId: randomUUID() }),
     bridge.listStackOutputs({ stackName, stackId: created.data.stack_id, clientRequestId: randomUUID() })
@@ -190,6 +204,7 @@ export async function runRfsDeployment({
     throw new Error('RFS 部署成功，但工作台实例登记失败。');
   }
 
+  progress(5, 'RFS 部署完成，实例已登记', { status: 'succeeded' });
   return {
     ok: true,
     stackName,

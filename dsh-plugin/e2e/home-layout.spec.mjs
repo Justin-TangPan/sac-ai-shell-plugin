@@ -1,0 +1,10 @@
+import {test,expect} from '@playwright/test';
+for(const viewport of [{width:1432,height:796},{width:1280,height:720},{width:900,height:700}]){
+ test(`home cards remain complete and aligned at ${viewport.width}x${viewport.height}`,async({page},info)=>{
+ await page.setViewportSize(viewport);await page.goto('/');const home=page.locator('[data-aiwb-home]');await expect(home.getByRole('button').filter({hasText:'DeepSeek Harness 部署'})).toBeVisible();
+ const layout=await home.evaluate(n=>{const b=n.getBoundingClientRect();const input=document.querySelector('[contenteditable=true]')?.closest('[class*="_card"]')?.getBoundingClientRect();return {height:n.clientHeight,scrollHeight:n.scrollHeight,width:n.clientWidth,scrollWidth:n.scrollWidth,left:b.x+parseFloat(getComputedStyle(n).paddingLeft),right:b.right-parseFloat(getComputedStyle(n).paddingRight),input:input?{left:input.x,right:input.right,bottom:input.bottom}:null,cards:[...n.querySelectorAll('button')].map(x=>{const r=x.getBoundingClientRect();return {bottom:r.bottom,top:r.y,left:r.x,right:r.right}}),bottom:b.bottom};});
+ expect(layout.scrollHeight).toBeLessThanOrEqual(layout.height+1);expect(layout.scrollWidth).toBeLessThanOrEqual(layout.width+1);expect(Math.abs(layout.left-layout.input.left)).toBeLessThanOrEqual(2);expect(Math.abs(layout.right-layout.input.right)).toBeLessThanOrEqual(2);
+ for(const card of layout.cards){expect(card.bottom).toBeLessThanOrEqual(layout.bottom+1);expect(card.left).toBeGreaterThanOrEqual(layout.left-1);expect(card.right).toBeLessThanOrEqual(layout.right+1);expect(card.top).toBeGreaterThan(layout.input.bottom);}
+ await page.screenshot({path:info.outputPath('home-complete.png'),fullPage:true});const last=home.getByRole('button').last();await last.scrollIntoViewIfNeeded();await expect(last).toBeInViewport({ratio:1});await last.click();await expect(home.getByRole('button',{name:'发送并开启会话'})).toBeVisible();await page.screenshot({path:info.outputPath('selection-complete.png'),fullPage:true});
+ });
+}

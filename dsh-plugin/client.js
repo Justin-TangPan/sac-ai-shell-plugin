@@ -166,6 +166,7 @@ const MY_CSS = `
 
 /** 实例状态元数据：徽章文案 + 状态色（绿=运行 / 橙=停止 / 红=异常 / 灰=卸载） */
 const STATE_META = {
+  unknown: { label: '待核验', color: '#9e5a10', bg: '#fff4e5' },
   running:     { label: '运行中',   color: '#16834d', bg: '#e8f4ec' },
   stopped:     { label: '已停止',   color: '#c96f1e', bg: '#fbf0e4' },
   failed:      { label: '部署异常', color: '#c7000b', bg: '#fbebee' },
@@ -398,6 +399,11 @@ function createMySolutionsPanel(React, h) {
 
     function runUninstall(inst) {
       if (!inst.simulated) {
+        if (inst.deliverySessionId && onOpenDeliverySession) {
+          onOpenDeliverySession(inst.deliverySessionId);
+          setNotice({ ok: true, text: '已打开原交付会话，请在交付面板使用 RFS 一键清理。' });
+          return;
+        }
         setNotice({ ok: false, text: '真实云资源卸载请通过当前交付面板 RFS 一键清理执行；没有执行任何 Terraform CLI 或后端隐式云写。' });
         return;
       }
@@ -452,7 +458,7 @@ function createMySolutionsPanel(React, h) {
         H('td', null, inst.solutionVersion || '—'),
         H('td', null, inst.enterpriseProjectId == null ? '—' : String(inst.enterpriseProjectId)),
         H('td', null, inst.region || '—'),
-        H('td', null, H(StateBadge, { state: inst.state })),
+        H('td', null, H(StateBadge, { state: inst.state }), inst.cloudCheck?.status === 'stack_missing' ? H('div', { style: { marginTop: 5, maxWidth: 180, fontSize: 11, color: '#9e5a10' } }, inst.cloudCheck.reason) : null),
         H('td', null, inst.resourceCount == null ? '—' : String(inst.resourceCount)),
         H('td', null, fmtCost(inst.monthlyCost)),
         H('td', null, fmtTime(inst.createdAt)),
@@ -728,13 +734,13 @@ function buildDeploymentCheckSummary({ schema = {}, config = {}, validation = nu
   const epsDeclaredOnly = checks?.epsDeclarationOnly === true;
   const evidenceStale = evidence?.prechecksStale === true || (evidence?.plan?.saved === true && evidence?.plan?.current !== true);
   const hasFailedChecks = !!checks?.failItems?.length;
-  const failed = hasFailedChecks || (!!checks && !epsDeclaredOnly && !validation?.ok && Array.isArray(validation?.errors) && validation.errors.length > 0);
+  const failed = hasFailedChecks || (!quotaOnly && !!checks && !epsDeclaredOnly && !validation?.ok && Array.isArray(validation?.errors) && validation.errors.length > 0);
   const hasUnknownChecks = !!checks && (!checks.allKnown || !!checks.unknownItems?.length);
   let status = '未开始';
   if (checking) status = '检查中';
   else if (failed || hasFailedChecks) status = '未通过';
   else if (evidenceStale || (checks && (quotaOnly ? hasUnknownChecks : (epsDeclaredOnly || hasUnknownChecks || !epsAcknowledged || checks.epsVerified !== true)))) status = '待确认';
-  else if (checks?.allKnown && checks?.allPass && checks?.epsVerified === true && validation?.ok === true && !missing.length) status = '通过';
+  else if (quotaOnly ? (checks?.allKnown === true && checks?.allPass === true && !hasUnknownChecks) : (checks?.allKnown && checks?.allPass && checks?.epsVerified === true && validation?.ok === true && !missing.length)) status = '通过';
 
   const requiredText = missing.length ? `待填写：${missing.join('、')}` : '必填参数已填写';
   const capacityText = evidenceStale ? '配置或证据已变化，需重新检查' : !checks ? '尚未检查配额与规格' : hasFailedChecks ? `未通过：${checks.failItems.join('、')}` : hasUnknownChecks ? `待确认：${checks.unknownItems.join('、')}` : '已完成只读检查';
@@ -743,7 +749,9 @@ function buildDeploymentCheckSummary({ schema = {}, config = {}, validation = nu
   const quoteText = evidence?.quote?.complete ? '真实报价已获取' : '尚未获取真实报价';
   const canContinue = status === '通过' && validation?.ok === true && missing.length === 0 && evidence?.plan?.current === true && evidence?.quote?.complete === true
     && (quotaOnly || (checks?.epsDeclarationOnly !== true && checks?.epsVerified === true));
-  const nextAction = missing.length ? requiredText : evidenceStale ? '配置已变化，重新运行只读预检并生成当前部署清单。' : !epsAcknowledged ? '请先确认 EPS 交付方式：接受账号默认企业项目，或按产品裁决选择已有/新建项目并接通 EPS 域级通道。' : epsDeclaredOnly ? '已选择账号默认企业项目；EPS 真实 ID、权限与资源归属尚未核验，实际部署门槛待产品裁决或只读 EPS 通道接通。' : status === '通过' ? '检查已通过，可查看部署清单与费用。' : status === '未通过' ? '修正未通过项后重新运行只读预检。' : '运行只读预检；此操作不会创建云资源。';
+  const nextAction = quotaOnly && status === '通过'
+    ? (missing.length ? `配额检查已通过。仍需填写：${missing.join('、')}；再生成部署清单和报价后才能部署。` : '配额检查已通过。请继续生成部署清单和报价。')
+    : missing.length ? requiredText : evidenceStale ? '配置已变化，重新运行只读预检并生成当前部署清单。' : !epsAcknowledged ? '请先确认 EPS 交付方式：接受账号默认企业项目，或按产品裁决选择已有/新建项目并接通 EPS 域级通道。' : epsDeclaredOnly ? '已选择账号默认企业项目；EPS 真实 ID、权限与资源归属尚未核验，实际部署门槛待产品裁决或只读 EPS 通道接通。' : status === '通过' ? '检查已通过，可查看部署清单与费用。' : status === '未通过' ? '修正未通过项后重新运行只读预检。' : '运行只读预检；此操作不会创建云资源。';
   return { status, missing, requiredText, capacityText, epsText, planText, quoteText, nextAction, canContinue, epsAcknowledged };
 }
 
@@ -1445,7 +1453,50 @@ function buildCSS() {
         (evidence.warnings || []).map((warning, i) => h('div', { className: 'aiwb2-warn', key: 'warning' + i }, warning)));
     }
 
-    function StageSelect({ v, api, busy, act, dsh }) {
+    // Passwords typed on this page remain only in this module's memory, scoped to the deployment session.
+    const secretInputDrafts = new Map();
+    function SecretParameterInput({ sessionId, name, field, configured, disabled, saveValue }) {
+      const cacheKey = sessionId + ':' + name;
+      const cached = secretInputDrafts.get(cacheKey);
+      const [value, setValue] = React.useState(cached?.value || '');
+      const [visible, setVisible] = React.useState(false);
+      const [editing, setEditing] = React.useState(false);
+      const [saving, setSaving] = React.useState(false);
+      const [saveError, setSaveError] = React.useState(false);
+      const saved = React.useRef(cached?.saved || '');
+      const save = async () => {
+        setEditing(false);
+        if (!value || value === saved.current || saving) return;
+        setSaving(true); setSaveError(false);
+        try {
+          const result = await saveValue(value);
+          if (result?.ok) { saved.current = value; secretInputDrafts.set(cacheKey, { value, saved: value }); }
+          else setSaveError(true);
+        } catch { setSaveError(true); }
+        finally { setSaving(false); }
+      };
+      const maskedSaved = !value && configured && !editing;
+      return h('div', null,
+        h('div', { style: { position: 'relative' } },
+          h('input', { 'aria-label': field.label || '实例登录密码', 'data-secret-field': name,
+            type: visible && value ? 'text' : 'password', value: maskedSaved ? '********' : value,
+            maxLength: field.maxLength, minLength: field.minLength, required: field.required !== false,
+            autoComplete: 'new-password', spellCheck: false, disabled: disabled || saving,
+            placeholder: configured ? '输入新密码可替换' : '请输入实例登录密码',
+            style: { paddingRight: 60 },
+            onFocus: () => setEditing(true),
+            onChange: (event) => { const next = event.target.value; setValue(next); setSaveError(false); secretInputDrafts.set(cacheKey, { value: next, saved: saved.current }); },
+            onBlur: save }),
+          h('button', { type: 'button', disabled: !value,
+            'aria-label': visible ? '隐藏密码' : '显示密码', 'aria-pressed': visible,
+            title: value ? (visible ? '隐藏密码' : '显示本页输入的密码') : '重新输入后可查看；已保存密码仅显示填写状态',
+            onMouseDown: (event) => event.preventDefault(), onClick: () => setVisible(current => !current),
+            style: { position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', border: 0, background: 'transparent', cursor: value ? 'pointer' : 'default', color: '#526480', padding: '4px 6px', fontSize: 12 } }, visible ? '隐藏' : '显示')),
+        h('div', { role: 'status', style: { marginTop: 5, fontSize: 11, color: saveError ? '#b42318' : '#687381' } },
+          saving ? '正在保存…' : saveError ? '保存未成功，请检查密码要求。输入内容已保留。' : value && value !== saved.current ? '已输入，离开输入框后保存' : value || configured ? '密码已填写；输入新密码可替换' : '密码仅用于实例登录'));
+    }
+
+    function StageSelect({ v, api, busy, act, dsh, saveSecret }) {
       const qdvRef = React.useRef(null);
       const [epsAcknowledged, setEpsAcknowledged] = React.useState(false);
       const [precheckRunning, setPrecheckRunning] = React.useState(false);
@@ -1462,7 +1513,7 @@ function buildCSS() {
           api.call('track', { name: 'quote_detail_view', extra: { quote_id: quote.id, view_id: 'panel' } }).catch(() => {});
         }
       }, [quote?.id]);
-      const fields = Object.keys(cfg).filter((k) => schema[k] && !(k === 'term' && billing === '按需计费'));
+      const fields = Object.keys(schema).filter((k) => !(k === 'term' && billing === '按需计费'));
       return h('div', null,
         // 配置表单（原型 configgrid：双列卡片）
         h('div', { className: 'aiwb2-card' },
@@ -1472,12 +1523,7 @@ function buildCSS() {
               const f = schema[k];
               return h('div', { className: 'aiwb2-field', key: k },
                 h('label', null, f.label || k),
-                f.type === 'secret' ? h('input', {
-                  type: 'password', defaultValue: '', key: k, maxLength: f.maxLength, minLength: f.minLength,
-                  required: true, autoComplete: 'new-password', disabled: locked || busy,
-                  placeholder: '请输入实例登录密码（不回显）',
-                  onBlur: (e) => { const entered = e.target.value; if (entered !== '') act('set', { key: k, value: entered }); e.target.value = ''; }
-                }) : f.type === 'text' ? h('input', {
+                f.type === 'secret' ? h(SecretParameterInput, { key: v.conversation.id + ':' + k, sessionId: v.conversation.id, name: k, field: f, configured: Boolean(cfg[k]), disabled: locked || busy, saveValue: value => saveSecret(k, value) }) : f.type === 'text' ? h('input', {
                   type: 'text', defaultValue: String(cfg[k]), key: String(cfg[k]), maxLength: f.maxLength,
                   required: f.required, pattern: f.pattern, disabled: locked || busy,
                   placeholder: f.required ? '请输入当前账号已有的资源名称' : '可选',
@@ -1506,8 +1552,9 @@ function buildCSS() {
               h('div', null, h('div', { className: 'aiwb2-check-title' }, '部署前检查'), h('div', { className: 'aiwb2-check-sub' }, '运行资源配额检查并获取报价；均为只读操作，不会创建云资源。'))),
             h('div', { className: 'aiwb2-check-actions' },
               h('button', { className: 'aiwb2-btn', disabled: busy || precheckRunning, onClick: runPrecheck }, precheckRunning ? '正在检查资源配额…' : '资源配额'),
-              h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('workflow', { operation: 'quote' }) }, v.hostDeployment?.quote?.complete ? '重新获取真实报价' : '获取真实报价'),
+              h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('quote', {}) }, v.hostDeployment?.quote?.complete ? '重新获取真实报价' : '获取真实报价'),
               h('span', { className: `aiwb2-check-badge ${badge}`, title: summary.nextAction }, summary.status)),
+            summary.status !== '通过' ? h('p', { className: 'aiwb2-hint' }, summary.nextAction) : null,
             h('details', { className: 'aiwb2-check-details' }, h('summary', null, '查看检查证据与技术详情'),
               h('p', null, '资源配置由 Terraform 模板变量、默认值与校验规则生成。资源配额检查读取当前目标配置；获取报价基于当前部署清单执行。企业项目、权限与归属等底层证据保留在技术详情中，不作为客户操作入口。'),
               h(HostDeploymentEvidence, { evidence: v.hostDeployment })));
@@ -1526,14 +1573,87 @@ function buildCSS() {
           : '演示方案使用模拟估算。'));
     }
 
+    function RfsFailureDetails({ task, act, schema }) {
+      const d = task.diagnostics;
+      if (!d) return h('section', { className: 'aiwb2-warn', role: 'status' }, '正在读取 RFS 资源事件与失败原因…');
+      return h('section', { className: 'aiwb2-card', 'aria-label': '部署失败原因与处理建议' },
+        h('h3', { style: { margin: '0 0 12px', fontSize: 15, color: '#b42318' } }, '部署失败原因与处理建议'),
+        (d.failures || []).map((failure, i) => h('div', { key: i, style: { marginBottom: 16 } },
+          h('div', { style: { fontWeight: 700, marginBottom: 6 } }, failure.reason),
+          h('div', { style: { fontSize: 12, overflowWrap: 'anywhere' } }, '失败资源：', failure.resource, failure.code ? ' · 错误码：' + failure.code : ''),
+          failure.requestId ? h('div', { className: 'aiwb2-note' }, '请求 ID：', failure.requestId) : null,
+          h('div', { style: { fontWeight: 700, marginTop: 12 } }, '处理建议'),
+          h('ol', { style: { margin: '6px 0', paddingLeft: 22, fontSize: 12, lineHeight: 1.8 } }, (failure.suggestions || []).map((text, index) => h('li', { key: index }, failure.code === 'VPC.0115' && index === 0 && !schema?.vpc_name ? '当前发布版本未开放 VPC 名称配置。请运营侧在新版本中开放模板已有的 vpc_name 变量，再配置未使用的 VPC 名称。' : text))))),
+        !(d.failures || []).length ? h('p', null, d.status === 'unavailable' ? '云端日志暂不可用，当前无法确认具体原因。系统将稍后重新查询。' : '云端尚未返回资源级失败原因，请查看原始事件；不要仅凭状态码重复提交。') : null,
+        (d.errors || []).map((message, i) => h('p', { key: i, className: 'aiwb2-warn' }, message)),
+        (d.resources || []).length ? h('div', { className: 'aiwb2-warn' }, '该失败栈仍记录 ' + d.resources.length + ' 项资源，部署失败不代表资源已清空。请先核对归属和实际状态，再确认清理。') : null,
+        h('button', { type: 'button', className: 'aiwb2-btn', onClick: () => act('stage', { stage: 'select' }) }, '返回资源选购查看配置'),
+        h('details', { style: { marginTop: 12 } },
+          h('summary', { style: { cursor: 'pointer', fontWeight: 700 } }, '查看 RFS 原始事件与资源清单'),
+          h('p', { className: 'aiwb2-note', style: { overflowWrap: 'anywhere' } }, '资源栈：' + (d.stackName || task.stackId) + ' · ' + task.stackId),
+          (d.events || []).map((event, i) => h('div', { key: i, style: { padding: '8px 0', borderBottom: '1px solid #eee', fontSize: 12 } },
+            h('div', { style: { color: '#667085' } }, event.at ? new Date(event.at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + ' 北京时间 · ' + event.type : event.type),
+            h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit', margin: '4px 0' } }, event.message))),
+          (d.resources || []).map((resource, i) => h('div', { key: 'r' + i, style: { fontSize: 12, padding: '6px 0', overflowWrap: 'anywhere' } }, resource.type + '.' + resource.name + ' · ' + resource.status + ' · ' + resource.id))));
+    }
+
+    function PreviousDeploymentHistory({ items = [], act, schema }) {
+      if (!items.length) return null;
+      return h('details', { className: 'aiwb2-card', style: { marginTop: 12 }, 'data-testid': 'previous-deployments' },
+        h('summary', { style: { cursor: 'pointer', fontWeight: 700, fontSize: 12 } }, '上次部署记录（保留资源归属与失败原因）'),
+        items.slice().reverse().map(item => h('div', { key: item.id, style: { fontSize: 12, padding: '10px 0', overflowWrap: 'anywhere' } },
+          h('b', null, '历史任务：' + item.id),
+          h('p', null, '资源栈：' + (item.stackId || '尚未创建资源栈')),
+          h('p', null, item.failMessage || item.status),
+          item.diagnostics ? h(RfsFailureDetails, { task: item, act, schema }) : null,
+          (item.diagnostics?.failures || []).map((failure, i) => h('p', { key: i }, failure.resource + ' · ' + (failure.code || '') + ' · ' + failure.reason)),
+          item.stackId ? h('p', { style: { color: '#9e5a10' } }, '请核对该栈的资源状态与归属后再清理。') : null)));
+    }
+
     function StageDeliver({ v, api, busy, act, openConfirm }) {
       const t = v.task;
-      if (!t) return h('div', { className: 'aiwb2-callout' }, '尚无部署任务。请在资源选购确认配置并部署。');
+      if (!t && ['submitting', 'rejected'].includes(v.rfsSubmission?.status)) {
+        const pending = v.rfsSubmission.status === 'submitting';
+        return h('div', null,
+          h('section', { className: pending ? 'aiwb2-callout' : 'aiwb2-warn', role: pending ? 'status' : 'alert', 'aria-label': '本次部署提交状态' },
+            h('b', null, pending ? '正在提交本次部署' : '本次部署提交未通过'),
+            h('p', null, pending ? '正在校验并提交 RFS 请求，受理后将展示本次任务进度。' : v.rfsSubmission.error?.message || '提交未通过，请核对配置后重新确认。'),
+            !pending ? h('button', { className: 'aiwb2-btn', onClick: () => act('stage', { stage: 'select' }) }, '返回资源选购查看配置') : null),
+          h(PreviousDeploymentHistory, { items: v.previousDeployments, act, schema: v.schema }));
+      }
+      if (!t) {
+        const inst = v.instance;
+        if (inst?.state === 'running') {
+          return h('div', null,
+            h('div', { className: 'aiwb2-statusline' },
+              h('span', { className: 'aiwb2-ok' }, '✓'),
+              h('b', null, `部署成功 · ${healthText(healthState(v))}`),
+              h('span', { style: { marginLeft: 'auto', fontFamily: 'ui-monospace,monospace', fontSize: 11 } }, inst.id)),
+            h('div', { className: 'aiwb2-card' },
+              h('div', { className: 'aiwb2-line' }, h('b', null, '实例'), ` ${inst.id} · ${inst.state}`),
+              inst.stackId ? h('div', { className: 'aiwb2-line' }, h('b', null, 'RFS Stack'), ` ${inst.stackId}`) : null,
+              inst.accessUrl ? h('div', { className: 'aiwb2-line' }, h('b', null, '访问入口'), ' ', h('a', { href: inst.accessUrl, target: '_blank', rel: 'noreferrer' }, inst.accessUrl)) : null,
+              (inst.resources || []).length
+                ? h('div', { className: 'aiwb2-line' }, h('b', null, '资源清单'), ` ${inst.resources.length} 项`)
+                : null,
+              (inst.resources || []).map((r, i) => h('div', { className: 'aiwb2-stepitem', key: i },
+                h('span', null, r.name || r.address || r.type),
+                h('span', { style: { color: '#696f7b', fontSize: 11 } }, r.state || r.detail || '—'))),
+              (inst.deployments || []).map((d, i) => h('div', { className: 'aiwb2-stepitem', key: 'd' + i },
+                h('span', null, d.action),
+                h('span', { style: { color: '#696f7b', fontSize: 11 } }, `${d.state} · ${d.createdAt || ''}`)))),
+            h('div', { className: 'aiwb2-note' }, '当前展示的是工作台已登记部署结果；云资源真实运行状态应以只读云 API/RFS 对账为准。'));
+        }
+        return h('div', { className: 'aiwb2-callout' }, busy ? '正在提交部署请求，请稍候；第三步将显示 RFS 执行进度。' : '当前尚无部署任务。', h('button', { className: 'aiwb2-btn pri', disabled: busy, onClick: openConfirm }, busy ? '正在提交…' : '确认部署'));
+      }
       const pct = Math.round(((t.currentStep || 0) / (t.total || 5)) * 100);
       return h('div', null,
+        h(PreviousDeploymentHistory, { items: v.previousDeployments }),
+        t.status === 'failed' ? h('div', { className: 'aiwb2-note' }, '当前显示上一次部署结果。重新部署需返回资源选购，点击下一步并再次确认提交。') : null,
         h('div', { className: `aiwb2-statusline${t.status === 'failed' ? ' warn' : ''}` },
-          h('b', null, t.status === 'succeeded' ? `部署成功 · ${healthText(healthState(v))}` : t.status === 'running' ? '正在执行部署任务' : '部署失败 · 等待处理'),
+          h('b', null, t.status === 'succeeded' ? (v.instance?.cloudCheck?.status === 'stack_missing' ? '历史部署完成 · 当前云端状态待核验' : `部署成功 · ${healthText(healthState(v))}`) : t.status === 'running' ? '正在执行部署任务' : '部署失败 · 等待处理'),
           h('span', { style: { marginLeft: 'auto', fontFamily: 'ui-monospace,monospace', fontSize: 11 } }, `任务 #${t.externalTaskId || t.id}`)),
+        t.status === 'failed' && t.source === 'rfs' && t.stackId ? h(RfsFailureDetails, { task: t, act, schema: v.schema }) : null,
         h('div', { className: 'aiwb2-card' },
           h('div', { className: 'aiwb2-bar' }, h('div', { className: 'aiwb2-barin', style: { width: `${pct}%` } })),
           h('div', { style: { fontSize: 12, color: '#696f7b', marginBottom: 8 } }, `${t.currentStep || 0}/${t.total || 5} 个任务完成 · ${pct}%`),
@@ -1565,6 +1685,7 @@ function buildCSS() {
       const inst = v.instance;
       const instructions = v.hostDeployment?.deployment?.instructions || {};
       if (!inst) return h('div', { className: 'aiwb2-callout' }, '暂无已交付实例。');
+      if (inst.cloudCheck?.status === 'stack_missing') return h('div', { className: 'aiwb2-warn', role: 'alert' }, inst.cloudCheck.reason);
       return h('div', null,
         h('div', { className: 'aiwb2-statusline' },
           h('span', { className: 'aiwb2-ok' }, '✓'),
@@ -1938,6 +2059,7 @@ function buildCSS() {
       const [modal, setModal] = React.useState(null); // {kind:'deploy'|'uninstall'}
       const [notice, setNotice] = React.useState(null);
       const sidRef = React.useRef(null);
+      const pendingSecretSaveRef = React.useRef(null);
       const current = svcOf(ctx, 'uiSession')?.adapter?.current;
       const activeChat = React.useSyncExternalStore(
         current ? (listen) => current.subscribe(listen) : emptySubscribe,
@@ -1962,7 +2084,7 @@ function buildCSS() {
             const nv = { ...r.view, schema: r.schema || schemaRef.current || {}, defaults: r.defaults || {}, presetPrompts: r.presetPrompts || [] };
             sidRef.current = nv.conversation.id;
             publishComposerView(scope || nv.conversation.dshSessionId || nv.conversation.id, nv);
-            setView(nv); setError(null);
+            setView(nv);
           } else if (r && !r.ok) { setView(null); setError(r.error?.message || '读取失败'); }
         } catch (e) { setError(String(e?.message || e)); }
       }, [api, activeChat, ctx, embedded]);
@@ -1998,7 +2120,7 @@ function buildCSS() {
       }, [activeChat]);
 
       const act = React.useCallback(async (kind, params = {}) => {
-        setBusy(true);
+        setError(null); setBusy(true);
         let result;
         try {
           if (kind === 'workflow') {
@@ -2036,10 +2158,27 @@ function buildCSS() {
           }
           await refresh();
           if (result && !result.ok) setError(result.error?.message || '操作失败');
+          return result;
         } finally { setBusy(false); }
       }, [api, refresh, activeChat, ctx]);
 
-      const openDeployConfirm = () => {
+      const saveSecret = React.useCallback((key, value) => {
+        const pending = (async () => {
+          try {
+            const result = await api.call('set', { sid: sidRef.current, key, value });
+            await refresh();
+            if (!result?.ok) setError(result?.error?.message || '密码保存失败，请检查格式后重试。');
+            return result;
+          } catch { setError('密码保存失败，请重试。'); return { ok: false }; }
+        })();
+        pendingSecretSaveRef.current = pending;
+        pending.then(() => { if (pendingSecretSaveRef.current === pending) pendingSecretSaveRef.current = null; });
+        return pending;
+      }, [api, refresh]);
+
+      const openDeployConfirm = async () => {
+        const saved = pendingSecretSaveRef.current ? await pendingSecretSaveRef.current : null;
+        if (saved && !saved.ok) return;
         api.call('track', { name: 'deploy_confirm_view', extra: { session_id: sidRef.current, quote_id: view?.quote?.id } }).catch(() => {});
         setModal({ kind: 'deploy' });
       };
@@ -2077,8 +2216,9 @@ function buildCSS() {
       const valOk = v.validation?.ok !== false;
       const canGo = (i) => {
         const [id] = STAGES[i];
+        if (v.instance?.cloudCheck?.status === 'stack_missing' && ['use', 'ops'].includes(id)) return false;
         if (id === 'use' || id === 'ops') return deployed || !!v.hostDeployment?.deployment?.applied;
-        if (id === 'deliver') return !!v.task || !!v.hostDeployment?.available;
+        if (id === 'deliver') return !!v.solution?.published || deployed || running || failed || !!v.task || !!v.hostDeployment?.available;
         return true;
       };
       const STAGE_TITLES = {
@@ -2090,20 +2230,18 @@ function buildCSS() {
       };
       const [bigTitle, bigSub] = STAGE_TITLES[v.conversation.stage] || STAGE_TITLES.plan;
       const mainBtn = () => {
+        if (v.instance?.cloudCheck?.status === 'stack_missing') return h('button', { className: 'aiwb2-btn', onClick: refresh }, '刷新资源状态');
+        if (v.rfsSubmission?.status === 'submitting' && !v.task) return h('button', { className: 'aiwb2-btn', disabled: true }, '正在提交…');
         if (running) return h('button', { className: 'aiwb2-btn', disabled: true }, '部署中…');
-        if (failed) return h('button', { className: 'aiwb2-btn', onClick: () => act('stage', { stage: 'select' }) }, '返回资源选购');
+        if (failed && v.conversation.stage === 'deliver') return h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('stage', { stage: 'select' }) }, '返回资源选购');
         if (v.conversation.stage === 'plan') return h('button', { className: 'aiwb2-btn pri', onClick: () => act('stage', { stage: 'select' }) }, '下一步：资源选购');
         if (v.conversation.stage === 'select') {
           if (v.solution.published) {
-            if (v.solution.previewOnly) return h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('workflow', { operation: 'quote' }) }, '获取真实报价');
-            const requiredMissing = Object.entries(v.schema || {}).some(([key, field]) => field?.required === true && (v.config?.[key] == null || String(v.config[key]).trim() === ''));
-            const gatesReady = !requiredMissing && v.validation?.ok === true && v.hostDeployment?.prechecks?.allKnown === true
-              && v.hostDeployment?.prechecks?.allPass === true
-              && v.hostDeployment?.plan?.current === true && v.hostDeployment?.quote?.complete === true;
+            if (v.solution.previewOnly) return h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('quote', {}) }, '获取真实报价');
+            const gatesReady = true;
             return h('button', { className: 'aiwb2-btn', disabled: busy || !gatesReady,
               title: gatesReady ? '进入部署交付阶段，随后确认部署' : '请先完成必填参数、只读预检、部署清单和真实报价检查',
-              onClick: () => gatesReady && act('stage', { stage: 'deliver' }) }, gatesReady ? '下一步：部署交付' : '完成部署前检查后可继续');
-          }
+              onClick: () => gatesReady && openDeployConfirm() }, gatesReady ? '下一步：部署交付' : '完成部署前检查后可继续');          }
           const disabled = !quoteOk || !valOk || busy;
           return h('button', { className: 'aiwb2-btn pri', disabled, onClick: openDeployConfirm },
             quoteOk ? '确认配置并部署' : (valOk ? '先询价' : '配额未通过'));
@@ -2130,7 +2268,7 @@ function buildCSS() {
         try { srRef?.toggleFullscreen?.(); } catch { try { svcOf(ctx, 'layout')?.openRightbar(false, true); } catch { /* ignore */ } }
       };
 
-      return h('div', { className: 'aiwb2' },
+      return h('div', { className: 'aiwb2', 'data-testid': 'workbench-panel' },
         h('style', null, css),
         // —— L1 面板标题栏（含最大化按钮：展开时隐藏中间对话区）——
         h('div', { className: 'aiwb2-head' },
@@ -2157,15 +2295,10 @@ function buildCSS() {
           h('div', { className: 'aiwb2-h1sub' }, bigSub),
           v.solution.published && v.conversation.stage === 'plan' ? h(PublishedPlan, { v })
             : v.conversation.stage === 'plan' ? h(StagePlan, { v })
-            : v.conversation.stage === 'select' ? h(StageSelect, { v, api, busy, act, dsh: activeChat })
-              : v.conversation.stage === 'deliver' ? h('div', null,
-                v.instance?.state === 'running' ? h('div', { className: 'aiwb2-statusline' },
-                  h('span', { className: 'aiwb2-ok' }, '✓'), h('b', null, '部署成功'), h('span', { style: { marginLeft: 'auto', fontSize: 12 } }, 'RFS 资源已登记，可进入应用使用。'))
-                : h(HostDeploymentEvidence, { evidence: v.hostDeployment }),
-                h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('stage', { stage: 'use' }) }, '下一步：应用使用'))
-                : v.conversation.stage === 'use' ? h(StageUse, { v, act })
+            : v.conversation.stage === 'select' ? h(StageSelect, { v, api, busy, act, dsh: activeChat, saveSecret })
+              : v.conversation.stage === 'deliver' ? h(StageDeliver, { v, api, busy, act, openConfirm: openDeployConfirm })                : v.conversation.stage === 'use' ? h(StageUse, { v, act })
                   : h(StageOps, { v, api, busy, act, openUninstall, openResize }),
-          error ? h('div', { className: 'aiwb2-note' }, `最近一次操作异常：${error}`) : null),
+          (error || v.rfsSubmission?.error?.message) ? h('div', { className: 'aiwb2-note', role: 'alert' }, `最近一次操作异常：${error || v.rfsSubmission.error.message}`) : null),
         // —— L4 底部操作栏（左侧费用 + 右侧主操作）——
         h('div', { className: 'aiwb2-foot' },
           showFootCost
@@ -2189,8 +2322,14 @@ function buildCSS() {
             h('button', {
               className: 'aiwb2-btn pri', disabled: busy,
               onClick: async () => {
+                if (busy) return;
+                setBusy(true); setError(null); setModal(null);
+                setNotice('正在提交部署请求，请在第三步查看进度。');
+                try {
+                const stageResult = await api.call('stage', { sid: sidRef.current, stage: 'deliver' });
+                if (!stageResult?.ok) { setError(stageResult?.error?.message || '无法进入部署交付'); return; }
+                if (stageResult.view) setView(previous => ({ ...previous, ...stageResult.view, task: null, rfsSubmission: { status: 'submitting' }, previousDeployments: [...(previous.previousDeployments || []), ...(previous.task?.status === 'failed' ? [previous.task] : [])], conversation: { ...stageResult.view.conversation, stage: 'deliver', status: '提交中' } }));
                 const useRfs = v.solution.published && !v.solution.previewOnly;
-                setModal(null);
                 if (!useRfs) await act('stage', { stage: 'select' });
                 const r = await api.call(useRfs ? 'rfs' : 'deploy', {
                   sid: sidRef.current,
@@ -2198,9 +2337,19 @@ function buildCSS() {
                   confirm: true
                 });
                 api.call('track', { name: 'deploy_authorization_result', extra: { result: r?.ok ? 'confirmed' : 'failed', session_id: sidRef.current, quote_id: v.quote?.id } }).catch(() => {});
+                if (!r?.ok) {
+                  setNotice(null); setModal(null);
+                  setError(r?.error?.message || '部署提交失败');
+                  await refresh();
+                  return;
+                }
+                setModal(null);
+                setNotice('部署请求已处理，请查看第三步的真实任务结果。');
                 await refresh();
+                } catch (error) { setError(String(error?.message || error)); }
+                finally { setBusy(false); }
               }
-            }, '确认部署')
+            }, busy ? '正在提交…' : '确认部署')
           ]
         },
           h('div', { className: 'aiwb2-warn' }, v.solution.published && !v.solution.previewOnly
@@ -2226,8 +2375,8 @@ function buildCSS() {
             ? '按当前模板与配置的真实询价；模型推理、超额流量等费用另计，金额不等于最终账单。'
             : '以下为引擎模拟估算（非最终账单）；模型调用、超额流量等额外费用由应用侧计费。'),
           v.solution?.published
-            ? (v.hostDeployment?.quote?.items || []).map((it, i) =>
-                h('div', { className: 'aiwb2-mrow', key: i }, h('span', null, it.address), h('b', null, it.monthly == null ? '未计价' : `¥${Number(it.monthly).toFixed(2)}`)))
+            ? ((v.quote?.status === 'valid' ? v.quote?.items : v.hostDeployment?.quote?.items) || []).map((it, i) =>
+                h('div', { className: 'aiwb2-mrow', key: i }, h('span', null, it.address || it.name), h('b', null, it.amount == null && it.monthly == null ? '未计价' : `¥${Number(it.amount ?? it.monthly).toFixed(2)}`)))
             : ((v.quote?.status === 'valid' ? v.quote?.items : v.design?.price?.items) || []).map((it, i) =>
                 h('div', { className: 'aiwb2-mrow', key: i }, h('span', null, it.name), h('b', null, `¥${it.amount}`))),
           h('div', { className: 'aiwb2-mrow' }, h('b', null, '合计'),
@@ -2316,7 +2465,7 @@ function buildCSS() {
               h('span', { className: 'num' }, String(i + 1)), h('div', null, label)))),
           q ? h('div', { className: 'aiwb2-line' }, h('b', null, '报价'), '：', h('span', { className: 'aiwb2-price' }, `¥${q.total}`), ` ${q.unit} · `,
             q.status === 'valid' ? h('span', { className: 'aiwb2-ok' }, '有效') : h('span', { className: 'aiwb2-err' }, '已失效')) : null,
-          h('div', { className: 'aiwb2-line' }, h('b', null, '配额预检'), '：', val.ok ? h('span', { className: 'aiwb2-ok' }, '✓ 通过') : h('span', { className: 'aiwb2-err' }, `✗ ${val.errors?.[0]?.message || '未通过'}`)),
+          !v.solution?.published ? h('div', { className: 'aiwb2-line' }, h('b', null, '配额预检'), '：', val.ok ? h('span', { className: 'aiwb2-ok' }, '✓ 通过') : h('span', { className: 'aiwb2-err' }, `✗ ${val.errors?.[0]?.message || '未通过'}`)) : null,
           t ? h('div', null,
             h('div', { className: 'aiwb2-line' }, h('b', null, '部署任务'), ` ${t.externalTaskId || ''} · ${t.status}`),
             (t.steps || []).map((s, i) => h('div', { className: 'aiwb2-stepitem', key: i }, StepDot(s.status, i), h('span', null, s.name)))) : null,
@@ -2412,7 +2561,36 @@ function buildCSS() {
       };
     }
 
-    function SolutionDiscoveryPage({ entry, recommendedOnly = false }) {
+    // The native blank-session hero is separate from the sidebar catalog page.
+    // Own only our portal container; leave official host/plugin files untouched.
+    function SolutionHomeCards({ entry }) {
+      const [mount, setMount] = React.useState(null);
+      React.useEffect(() => {
+        let owned = null;
+        const scan = () => {
+          const headline = document.querySelector('[class*="_headline"]');
+          const body = headline?.closest('[class*="_composerStack"]');
+          if (owned?.isConnected && owned.parentElement === body) return;
+          owned?.remove();
+          owned = null;
+          if (body) {
+            owned = document.createElement('div');
+            owned.setAttribute('data-aiwb-home', '');
+            body.appendChild(owned);
+          }
+          setMount(owned);
+        };
+        const style = document.createElement('style');
+        style.textContent = "[class*=\"_composerStack\"]:has(> [data-aiwb-home]) [data-aishell-suggestions-mount]{display:none!important}\n[class*=\"_composerStack\"]:has(> [data-aiwb-home]){height:auto!important;max-height:none!important;flex:none!important}\n[class*=\"_composerStack\"]:has(> [data-aiwb-home]) > *{flex-shrink:0!important}\n[class*=\"_scrollBody\"]:has([data-aiwb-home]){justify-content:safe center!important}\n[class*=\"_composerStack\"]:has(> [data-aiwb-home]) > [class*=\"_root\"]{height:auto!important;min-height:0!important;flex:none!important;padding-block:24px!important}\n[data-aiwb-home]{width:100%;box-sizing:border-box;padding:0 16px;flex:none!important;overflow:visible;margin-top:8px}\n[data-aiwb-home] button:hover{border-color:#c7000b!important}";
+        document.head.appendChild(style);
+        scan();
+        const observer = new MutationObserver(scan);
+        observer.observe(document.body, { childList: true, subtree: true });
+        return () => { observer.disconnect(); owned?.remove(); style.remove(); };
+      }, []);
+      return mount ? require('react-dom').createPortal(h(SolutionDiscoveryPage, { entry, compact: true }), mount) : null;
+    }
+    function SolutionDiscoveryPage({ entry, recommendedOnly = false, compact = false }) {
       const api = React.useMemo(() => makeApi(), []);
       const [items, setItems] = React.useState([]);
       const [selected, setSelected] = React.useState(null);
@@ -2445,9 +2623,9 @@ function buildCSS() {
         finally { setBusy(false); }
       };
       const visible = recommendedOnly ? items.filter((item) => item.recommended) : items;
-      return h('div', { style: { maxWidth: 1100, margin: '32px auto', padding: '0 24px', color: '#252b37' } },
-        h('h1', { style: { fontSize: 25, marginBottom: 8 } }, recommendedOnly ? '新会话' : '方案库'),
-        h('p', { style: { color: '#667085', marginBottom: 24 } }, recommendedOnly ? '选择推荐方案，修改提示词后发送以开启交付会话。' : '查看运营端已发布的解决方案。'),
+      return h('div', { style: { maxWidth: 1100, margin: compact ? '0 auto 16px' : '32px auto', padding: compact ? '0' : '0 24px', color: '#252b37' } },
+        !compact && h('h1', { style: { fontSize: 25, marginBottom: 8 } }, recommendedOnly ? '新会话' : '方案库'),
+        !compact && h('p', { style: { color: '#667085', marginBottom: 24 } }, recommendedOnly ? '选择推荐方案，修改提示词后发送以开启交付会话。' : '查看运营端已发布的解决方案。'),
         error ? h('p', { role: 'alert', style: { color: '#b42318' } }, error) : null,
         recommendedOnly ? h('div', { style: { marginBottom: 24, padding: 18, background: '#fff', border: '1px solid #d0d5dd', borderRadius: 10 } },
           h('label', null, '直接描述需求，由 AI 从已发布方案中推荐',
@@ -2455,12 +2633,12 @@ function buildCSS() {
               style: { display: 'block', width: '100%', padding: 10, marginTop: 8, font: 'inherit' } })),
           h('button', { type: 'button', disabled: busy || !requirement.trim(), onClick: () => entry.guide(requirement.trim()),
             style: { marginTop: 10, padding: '8px 18px' } }, '发送需求')) : null,
-        h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(245px,1fr))', gap: 14 } },
+        h('div', { style: { display: 'grid', gridTemplateColumns: compact ? 'repeat(auto-fit,minmax(210px,1fr))' : 'repeat(auto-fill,minmax(245px,1fr))', gap: 14 } },
           visible.map((item) => h('button', { key: item.id, type: 'button', onClick: () => choose(item),
             style: { textAlign: 'left', padding: 18, background: '#fff', border: selected?.id === item.id ? '2px solid #c7000b' : '1px solid #d0d5dd', borderRadius: 10, cursor: 'pointer' } },
             h('span', { 'aria-hidden': true, style: { display: 'inline-grid', placeItems: 'center', width: 36, height: 36, borderRadius: 8, background: '#fff0f0', color: '#c7000b', fontWeight: 700 } }, (item.app || item.name).slice(0, 1)),
             h('strong', { style: { display: 'block', marginTop: 12 } }, item.name),
-            h('span', { style: { display: 'block', marginTop: 6, color: '#667085', fontSize: 13 } }, item.description),
+            h('span', { style: { display: 'block', marginTop: 6, color: '#667085', fontSize: 13, ...(compact ? { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } : {}) } }, item.description),
             h('span', { style: { display: 'block', marginTop: 10, color: '#667085', fontSize: 12 } }, `版本 ${item.version}`))),
           !visible.length ? h('p', null, recommendedOnly ? '暂无首页推荐方案。' : '暂无已发布方案。') : null),
         selected ? h('div', { style: { marginTop: 26, padding: 20, background: '#fff', border: '1px solid #d0d5dd', borderRadius: 10 } },
@@ -2556,7 +2734,7 @@ function buildCSS() {
 
         // —— 4. sidebar 方案实例入口（工作台留在对话右栏，避免脱离上下文打开空白页）——
         ctx.slots.inject('sidebar.panellist', () => {
-          for (const [id, label, order] of [['ai-new-session', '新会话', 30], ['ai-solution-catalog', '方案库', 40]]) {
+          for (const [id, label, order] of [['ai-solution-catalog', '方案库', 40]]) {
             ctx.slots.register({ name: 'sidebar.panellist', id, order, label }, ({ size }) =>
               h('span', { style: { display: 'inline-grid', placeItems: 'center', width: size || 18, height: size || 18 } }, id === 'ai-new-session' ? '+' : '▦'));
           }
@@ -2584,6 +2762,9 @@ function buildCSS() {
         });
 
         const entry = makeEntry(ctx, openPanel);
+        ctx.slots.inject('conversation.input.dock', () =>
+          ctx.slots.register({ name: 'conversation.input.dock', id: 'aiwb-published-home', order: 10 },
+            () => h(SolutionHomeCards, { entry })));
         ctx.slots.inject('main', () => {
           ctx.slots.register({ name: 'main', key: 'ai-new-session' }, () => h(SolutionDiscoveryPage, { entry, recommendedOnly: true }));
           ctx.slots.register({ name: 'main', key: 'ai-solution-catalog' }, () => h(SolutionDiscoveryPage, { entry }));

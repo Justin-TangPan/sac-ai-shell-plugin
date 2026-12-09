@@ -65,7 +65,8 @@
     "rfs-deploy.js",
     "isolated-test.js",
     "web-entry.js",
-    "start-web.js"
+    "start-web.js",
+    "rfs-diagnostics.js"
   ],
   "dsh": {
     "bundle": {
@@ -87,6 +88,11 @@
     "web": "node start-web.js",
     "build": "node build-client.js",
     "test": "node --test test/*.test.mjs",
+    "test:ui": "playwright test",
+    "report:ui": "playwright show-report",
     "contract:check": "node verify-host-contract.mjs host-contract-evidence-positive.json"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
   }
 }

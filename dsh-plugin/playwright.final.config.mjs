@@ -1,0 +1,2 @@
+import base from './playwright.config.mjs';
+export default {...base,testMatch:['**/admin-login.spec.mjs','**/home-catalog.spec.mjs','**/home-layout.spec.mjs','**/password-input.spec.mjs','**/rfs-failure-panel.spec.mjs','**/deployment-attempts.spec.mjs','**/final-live-checks.spec.mjs'],outputDir:'test-results/final-20261208-verified',reporter:[['list'],['json',{outputFile:'test-results/final-20261208-verified/results.json'}],['html',{outputFolder:'playwright-final-20261208-verified',open:'never'}]]};
