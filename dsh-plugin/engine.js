@@ -401,8 +401,14 @@ export function createEngine(options = {}) {
   const instanceOf = (c) => (c.instanceId ? db.instances.get(c.instanceId) : null);
   const designOf = (c) => (c?.designId ? db.designs.get(c.designId) || null : null);
 
+  const instanceState = (i) => i.state === 'uninstalled' ? 'uninstalled' : ['stack_missing', 'query_failed'].includes(i.cloudCheck?.status) ? 'unknown' : i.state;
   function statusOf(c) {
+    if (c.rfsProgress?.status === 'running') return '部署中';
+    if (c.rfsProgress?.status === 'failed') return '部署失败';
+    if (!c.rfsProgress && c.rfsSubmission?.status === 'submitting') return '提交中';
+    if (!c.rfsProgress && c.rfsSubmission?.status === 'rejected') return '提交未通过';
     const instance = instanceOf(c);
+    if (instance?.simulated === false && instanceState(instance) === 'unknown') return '云端状态待核验';
     if (instance?.simulated === false) return instance.state === 'uninstalled' ? '已卸载' : '部署成功';
     const t = activeTaskOf(c);
     if (t) {
@@ -413,6 +419,8 @@ export function createEngine(options = {}) {
     return '未部署';
   }
   const locked = (c) => {
+    if (c.rfsSubmission?.status === 'submitting' && !c.rfsProgress) return true;
+    if (c.rfsProgress?.status === 'running') return true;
     if (instanceOf(c)?.simulated === false && instanceOf(c)?.state !== 'uninstalled') return true;
     const t = activeTaskOf(c);
     if (t && (t.status === 'running')) return true;
@@ -459,16 +467,18 @@ export function createEngine(options = {}) {
       config: redactConfig(sol.schema, c.config), configLocked: locked(c),
       quote: q ? { id: q.id, status: q.status, total: q.total, unit: q.unit, items: q.items, expiresAt: q.expiresAt, real: !!q.real } : null,
       validation: c.validation || { ok: !c.release, errors: [], checkedAt: null },
-      task: t ? {
+      rfsSubmission: c.rfsSubmission || null,
+      previousDeployments: (c.rfsHistory || []).slice(-5),
+      task: c.rfsProgress || (t ? {
         id: t.id, status: t.status, currentStep: t.currentStep, steps, events: t.events.slice(-30),
         failCode: t.failCode || null, failMessage: t.failMessage || null,
         externalTaskId: t.externalTaskId, stackId: t.stackId, orderId: t.orderId,
         repair: t.repairKey ? { key: t.repairKey, state: t.repairState } : null,
         submittedAt: t.submittedAt, finishedAt: t.finishedAt || null
-      } : null,
+      } : null),
       instance: inst ? {
-        id: inst.id, label: inst.label, state: inst.state, health: inst.health ?? 'unknown', region: inst.region, spec: inst.spec,
-        accessUrl: inst.state === 'uninstalled' ? null : inst.accessUrl,
+        id: inst.id, label: inst.label, state: instanceState(inst), cloudCheck: inst.cloudCheck || null, health: inst.health ?? 'unknown', region: inst.region, spec: inst.spec,
+        accessUrl: ['uninstalled', 'unknown'].includes(instanceState(inst)) ? null : inst.accessUrl,
         resources: inst.resources || [], createdAt: inst.createdAt
       } : null,
       trace: c.trace.slice(-20),
@@ -659,6 +669,58 @@ export function createEngine(options = {}) {
   const api = {
     load, viewOf, persist,
 
+    recordInstanceCloudCheck({ instanceId, evidence } = {}) {
+      const i = db.instances.get(instanceId);
+      if (!i || i.simulated !== false || i.state === 'uninstalled') return false;
+      i.cloudCheck = evidence; persistSoon(); return true;
+    },
+
+    recordRfsSubmission({ sessionId, error = null } = {}) {
+      const c = getConv(sessionId);
+      if (!c?.release) return false;
+      let message = String(error?.message || '');
+      for (const [key, field] of Object.entries(solOf(c).schema || {})) {
+        if (field.type === 'secret' && c.config[key]) message = message.split(String(c.config[key])).join('[REDACTED]');
+      }
+      if (!error && c.rfsProgress?.status === 'failed') {
+        c.rfsHistory = [...(c.rfsHistory || []), c.rfsProgress].slice(-10);
+        c.rfsProgress = null;
+      }
+      c.rfsSubmission = { id: error ? (c.rfsSubmission?.id || uid('submission')) : uid('submission'), at: nowIso(), status: error ? 'rejected' : 'submitting', error: error ? { code: error.code || 'RFS_SUBMIT_FAILED', message } : null };
+      c.stage = 'deliver';
+      touch(c); persistSoon(); return true;
+    },
+
+    saveRfsDiagnostics({ sessionId, diagnostics } = {}) {
+      const c = getConv(sessionId);
+      if (!c?.rfsProgress || c.rfsProgress.stackId !== diagnostics?.stackId) return false;
+      c.rfsProgress.diagnostics = diagnostics; touch(c); persistSoon(); return true;
+    },
+
+    reportRfsProgress({ sessionId, step = 0, status = 'running', message, stackId, stackName, externalTaskId } = {}) {
+      const c = getConv(sessionId);
+      if (!c?.release) return false;
+      const names = ['读取固定模板', '创建资源栈', '生成执行计划', '执行资源部署', '登记交付结果'];
+      const previous = c.rfsProgress;
+      const prev = step === 0 && status === 'running' && previous?.status !== 'running' ? null : previous;
+      let safeMessage = String(message || names[Math.min(step, 4)]);
+      for (const [key, field] of Object.entries(solOf(c).schema || {})) {
+        if (field.type === 'secret' && c.config[key]) safeMessage = safeMessage.split(String(c.config[key])).join('[REDACTED]');
+      }
+      c.rfsProgress = {
+        id: prev?.id || uid('rfs'), source: 'rfs', status, currentStep: step, total: 5,
+        submittedAt: prev?.submittedAt || nowIso(), finishedAt: status === 'running' ? null : nowIso(),
+        stackName: stackName || prev?.stackName || null, diagnostics: prev?.diagnostics || null,
+        stackId: stackId || prev?.stackId || null, externalTaskId: externalTaskId || prev?.externalTaskId || null,
+        events: [...(prev?.events || []), { at: nowIso(), message: safeMessage }].slice(-30),
+        failMessage: status === 'failed' ? safeMessage : null,
+        steps: names.map((name, i) => ({ name, detail: i === step ? safeMessage : '', status: i < step || status === 'succeeded' ? 'done' : i === step ? (status === 'failed' ? 'err' : 'run') : 'wait' }))
+      };
+      c.rfsSubmission = { ...(c.rfsSubmission || {}), status: status === 'running' ? 'accepted' : status, error: null };
+      c.stage = 'deliver'; touch(c); persistSoon();
+      return true;
+    },
+
     syncHostDeployment({ sessionId, evidence } = {}) {
       const c = getConv(sessionId);
       if (!c?.release || evidence?.status !== 'verified' || evidence.configVersion !== c.configVersion
@@ -773,7 +835,7 @@ export function createEngine(options = {}) {
       const st = stage === 'manage' ? 'ops' : stage; // 兼容 V0.1 的 manage 命名
       if (!['plan', 'select', 'deliver', 'use', 'ops'].includes(st)) return fail('BAD_STAGE', '非法阶段');
       if ((st === 'use' || st === 'ops') && statusOf(c) !== '部署成功') return fail('NOT_DEPLOYED', '该阶段需要先完成部署');
-      if (st === 'deliver' && !activeTaskOf(c)) return fail('NO_TASK', '尚无部署任务，请先在资源选购确认配置并部署');
+      if (st === 'deliver' && !activeTaskOf(c) && !c.release) return fail('NO_TASK', '尚无部署任务，请先在资源选购确认配置并部署');
       c.stage = st; touch(c); persistSoon();
       return { ok: true, payload: { view: viewOf(c) } };
     },
@@ -885,9 +947,9 @@ export function createEngine(options = {}) {
       if (adapters) {
         if (!adapters.bssQuote) return fail('REAL_ADAPTER_MISSING', '真实模式缺少询价适配器（bssQuote）：请在插件 config 中配置 mode=real 并确保适配器已注册');
         const bssItems = c.release ? [
-          { type: 'ecs', name: '云服务器', spec: c.config.ecs_flavor || '', count: 1 },
+          { type: 'ecs', name: '云服务器', spec: c.config.ecs_flavor_id || c.config.ecs_flavor || c.config.spec || '', count: 1 },
           { type: 'evs', name: '系统盘', spec: `${c.config.system_disk_size || 100}G`, count: 1 },
-          { type: 'eip', name: 'EIP', spec: `${c.config.bandwidth_size || 300}M`, count: 1 }
+          { type: 'eip', name: 'EIP', spec: `${c.config.eip_size || c.config.bandwidth_size || 300}M`, count: 1 }
         ].map((r) => ({ ...r, region: c.release.region || 'cn-north-4', billing: c.config.charging_mode || 'postPaid', term: Number(c.config.charging_period) || 1 }))
           : (d ? d.resources : [
             { type: 'ecs', name: `Flexus ${c.config.spec}`, spec: c.config.spec, count: 1 },
@@ -1109,7 +1171,7 @@ export function createEngine(options = {}) {
 
     instances() {
       const rows = [...db.instances.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map((i) => ({ id: i.id, label: i.label, state: i.state, region: i.region, spec: i.spec, createdAt: i.createdAt, simulated: i.simulated !== false }));
+        .map((i) => ({ id: i.id, label: i.label, state: instanceState(i), cloudCheck: i.cloudCheck || null, region: i.region, spec: i.spec, createdAt: i.createdAt, simulated: i.simulated !== false }));
       return { ok: true, payload: { instances: rows } };
     },
 
@@ -1119,7 +1181,7 @@ export function createEngine(options = {}) {
       return {
         ok: true, payload: {
           instance: {
-            id: i.id, label: i.label, state: i.state, region: i.region, spec: i.spec, disk: i.disk, band: i.band, simulated: i.simulated !== false,
+            id: i.id, label: i.label, state: instanceState(i), cloudCheck: i.cloudCheck || null, region: i.region, spec: i.spec, disk: i.disk, band: i.band, simulated: i.simulated !== false,
             solutionId: i.solutionId || null, solutionName: i.solutionName || null, solutionVersion: i.solutionVersion || null,
             deliverySessionId: getConv(i.conversationId)?.deleted ? null : getConv(i.conversationId)?.dshSessionId || null,
             deployedConfig: i.deployedConfig || null,
@@ -1129,7 +1191,7 @@ export function createEngine(options = {}) {
             enterpriseProjectId: i.enterpriseProjectId || null,
             iamProjectId: i.iamProjectId || null, accountId: i.accountId || null,
             ownership: (i.resources || []).map((r) => ({ ...r, ownership: 'owned' })),
-            accessUrl: i.state === 'uninstalled' ? null : i.accessUrl, resources: i.resources
+            accessUrl: ['uninstalled', 'unknown'].includes(instanceState(i)) ? null : i.accessUrl, resources: i.resources
           }
         }
       };
@@ -1250,7 +1312,7 @@ export function createEngine(options = {}) {
     mine({ q: kw, status, solutionType } = {}) {
       const rows = [...db.instances.values()]
         .filter((i) => !kw || `${i.label} ${i.id} ${i.solutionName || ''} ${i.enterpriseProjectId || ''} ${i.region}`.toLowerCase().includes(String(kw).toLowerCase()))
-        .filter((i) => !status || i.state === status)
+        .filter((i) => !status || instanceState(i) === status)
         .filter((i) => {
           if (!solutionType) return true;
           const d = i.designId ? db.designs.get(i.designId) : null;
@@ -1264,8 +1326,8 @@ export function createEngine(options = {}) {
             solutionId: i.solutionId || null, solutionName: i.solutionName || null, solutionVersion: i.solutionVersion || null,
             deliverySessionId: getConv(i.conversationId)?.deleted ? null : getConv(i.conversationId)?.dshSessionId || null,
             region: i.region, enterpriseProjectId: i.enterpriseProjectId || null,
-            stackId: i.stackId, state: i.state, resourceCount: (i.resources || []).length,
-            accessUrl: i.state === 'running' ? i.accessUrl : null,
+            stackId: i.stackId, state: instanceState(i), cloudCheck: i.cloudCheck || null, resourceCount: instanceState(i) === 'unknown' ? null : (i.resources || []).length,
+            accessUrl: instanceState(i) === 'running' ? i.accessUrl : null,
             createdAt: i.createdAt, updatedAt: i.updatedAt,
             monthlyCost: d?.price?.total || null, linkedSessions: i.linkedSessions || [],
             design: d ? designView(d) : null

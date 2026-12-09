@@ -10,7 +10,7 @@ import { apply } from '../index.js';
 
 test('native tool transcript exposes the simulated instance with its provenance', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'sac-host-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const dataFile = path.join(dir, 'state.json');
   await writeFile(dataFile, JSON.stringify({ instances: [{ id: 'INS-0001', state: 'running', label: 'Hermes Agent', createdAt: '2026-11-28' }] }));
   const tools = new Map();
@@ -73,7 +73,7 @@ test('native tool transcript exposes the simulated instance with its provenance'
 
 test('published entry resolves without creating a draft, pins versions and restores only matching bound history', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'sac-host-entry-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const template = JSON.stringify({
     resource: { huaweicloud_vpc: { base: { name: 'lab', cidr: '10.0.0.0/16' } } }
   });

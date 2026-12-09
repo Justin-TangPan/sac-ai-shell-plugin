@@ -146,6 +146,7 @@ const MY_CSS = `
 
 /** 实例状态元数据：徽章文案 + 状态色（绿=运行 / 橙=停止 / 红=异常 / 灰=卸载） */
 const STATE_META = {
+  unknown: { label: '待核验', color: '#9e5a10', bg: '#fff4e5' },
   running:     { label: '运行中',   color: '#16834d', bg: '#e8f4ec' },
   stopped:     { label: '已停止',   color: '#c96f1e', bg: '#fbf0e4' },
   failed:      { label: '部署异常', color: '#c7000b', bg: '#fbebee' },
@@ -378,6 +379,11 @@ export function createMySolutionsPanel(React, h) {
 
     function runUninstall(inst) {
       if (!inst.simulated) {
+        if (inst.deliverySessionId && onOpenDeliverySession) {
+          onOpenDeliverySession(inst.deliverySessionId);
+          setNotice({ ok: true, text: '已打开原交付会话，请在交付面板使用 RFS 一键清理。' });
+          return;
+        }
         setNotice({ ok: false, text: '真实云资源卸载请通过当前交付面板 RFS 一键清理执行；没有执行任何 Terraform CLI 或后端隐式云写。' });
         return;
       }
@@ -432,7 +438,7 @@ export function createMySolutionsPanel(React, h) {
         H('td', null, inst.solutionVersion || '—'),
         H('td', null, inst.enterpriseProjectId == null ? '—' : String(inst.enterpriseProjectId)),
         H('td', null, inst.region || '—'),
-        H('td', null, H(StateBadge, { state: inst.state })),
+        H('td', null, H(StateBadge, { state: inst.state }), inst.cloudCheck?.status === 'stack_missing' ? H('div', { style: { marginTop: 5, maxWidth: 180, fontSize: 11, color: '#9e5a10' } }, inst.cloudCheck.reason) : null),
         H('td', null, inst.resourceCount == null ? '—' : String(inst.resourceCount)),
         H('td', null, fmtCost(inst.monthlyCost)),
         H('td', null, fmtTime(inst.createdAt)),

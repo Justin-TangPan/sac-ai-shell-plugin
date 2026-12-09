@@ -100,7 +100,7 @@ code{background:#f2f4f7;padding:1px 6px;border-radius:5px}
 
 <section id="signin">
   <h1>运营后台登录</h1>
-  <label><span>管理员账号</span><input id="username" type="text" autocomplete="username"></label>
+  <input id="username" type="hidden" value="admin">
   <label><span>管理员密码</span><input id="password" type="password" autocomplete="current-password"></label>
   <div class="actions"><button class="primary" id="login" type="button">登录</button></div>
 </section>
@@ -611,6 +611,7 @@ byId('login').addEventListener('click', run(async () => {
   render();
   return '登录成功。';
 }));
+byId('password').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); byId('login').click(); } });
 window.addEventListener('beforeunload', (e) => {
   if (state.dirty) { e.preventDefault(); e.returnValue = ''; }
 });

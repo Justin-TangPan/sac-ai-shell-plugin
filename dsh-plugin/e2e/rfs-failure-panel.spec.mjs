@@ -1,0 +1,22 @@
+import {openSessionWorkbench} from './navigation.mjs';
+import {test,expect} from '@playwright/test';
+test('existing failed deployment shows real RFS cause, solutions and resources after reload',async({page},info)=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await expect.poll(async()=>{try{return(await page.request.get('/')).status();}catch{return 0;}},{timeout:20000}).toBe(200);
+ const panel=await openSessionWorkbench(page,'session-e9d16ea3-5cad-469b-98f7-c7f3e4e3cd50');
+ await panel.locator('button.aiwb2-step').filter({hasText:'部署交付'}).click();
+ const diagnosis=panel.getByRole('region',{name:'部署失败原因与处理建议'});
+ const showDiagnosis=async()=>{if(!await diagnosis.isVisible())await panel.getByTestId('previous-deployments').locator('summary').first().click();await expect(diagnosis).toBeVisible();};
+ await showDiagnosis();
+ await expect(diagnosis).toBeVisible({timeout:20000});await expect(diagnosis.getByText('VPC 名称已存在，创建新 VPC 被云端拒绝。',{exact:true})).toBeVisible();await expect(diagnosis.getByText(/失败资源：.*huaweicloud_vpc.vpc.*VPC.0115/)).toBeVisible();await expect(diagnosis.getByText('处理建议',{exact:true})).toBeVisible();await expect(diagnosis.getByText(/当前发布版本未开放 VPC 名称配置/)).toBeVisible();await expect(diagnosis.getByText(/该失败栈仍记录 5 项资源/)).toBeVisible();await page.screenshot({path:info.outputPath('failure-reason-and-solutions.png'),fullPage:true});
+ await diagnosis.getByText('查看 RFS 原始事件与资源清单',{exact:true}).click();await expect(diagnosis.getByText(/The router name has exist/)).toBeVisible();await expect(diagnosis.getByText(/huaweicloud_vpc_eip.eip.*CREATION_COMPLETE/)).toBeVisible();await page.screenshot({path:info.outputPath('cloud-events-and-resources.png'),fullPage:true});
+ await page.reload();await expect(panel.getByText('部署进度与交付结果',{exact:true})).toBeVisible();await showDiagnosis();await expect(diagnosis.getByText('VPC 名称已存在，创建新 VPC 被云端拒绝。',{exact:true})).toBeVisible({timeout:20000});await diagnosis.getByRole('button',{name:'返回资源选购查看配置'}).click();await expect(panel.getByText('资源选购与配置确认',{exact:true})).toBeVisible();
+ const footer=panel.locator(':scope > .aiwb2-foot');
+ await expect(footer.getByRole('button',{name:'返回资源选购',exact:true})).toHaveCount(0);
+ const next=footer.getByRole('button',{name:'下一步：部署交付',exact:true});await expect(next).toBeEnabled();
+ await page.screenshot({path:info.outputPath('returned-selection-button.png'),fullPage:true});
+ let submitted=0;page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/api/aiwb')&&r.postDataJSON()?.action==='rfs')submitted++;});
+ await next.click();await expect(panel.getByText('确认配置并部署',{exact:true})).toBeVisible();await expect(panel.getByRole('button',{name:'确认部署',exact:true})).toBeVisible();
+ await page.screenshot({path:info.outputPath('reopened-confirmation.png'),fullPage:true});await panel.getByRole('button',{name:'返回修改',exact:true}).click();expect(submitted).toBe(0);await expect(next).toBeEnabled();
+ await panel.locator('button.aiwb2-step').filter({hasText:'部署交付'}).click();await showDiagnosis();await expect(diagnosis).toBeVisible();expect(errors).toEqual([]);
+});
