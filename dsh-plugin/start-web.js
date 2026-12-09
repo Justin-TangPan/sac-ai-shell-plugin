@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -23,29 +25,28 @@ function run(executable, args, env, stdio = 'inherit') {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function runSupervised({ label, delayMs = 3000 }, start) {
-  while (true) {
-    try {
-      await start();
-    } catch (error) {
-      console.error(`[${label}] ${error.message}`);
-    }
-    await sleep(delayMs);
-  }
-}
-
-function startSupervisedChild({ label, delayMs = 3000 }, startChild) {
+/**
+ * Keep a child process running, restarting it after it exits.
+ * The returned stop() kills the current child and suppresses any further
+ * restart, so a supervised child can never outlive the launcher's shutdown.
+ */
+export function startSupervisedChild({ label, delayMs = 3000 }, startChild) {
   let child;
   let stopped = false;
   const start = () => {
+    let ended = false;
+    const onEnd = async () => {
+      if (ended) return;
+      ended = true;
+      if (stopped) return;
+      console.error(`[${label}] 进程退出，${Math.ceil(delayMs / 1000)} 秒后自动重启。`);
+      await sleep(delayMs);
+      if (!stopped) start();
+    };
     child = startChild();
-    child.once('exit', onExit);
-  };
-  const onExit = async () => {
-    if (stopped) return;
-    console.error(`[${label}] 进程退出，${Math.ceil(delayMs / 1000)} 秒后自动重启。`);
-    await sleep(delayMs);
-    if (!stopped) start();
+    // A failed spawn emits 'error' and may never emit 'exit'; without a listener it would crash the launcher.
+    child.once('error', (error) => { console.error(`[${label}] ${error.message}`); onEnd(); });
+    child.once('exit', onEnd);
   };
   start();
   return () => {
@@ -69,6 +70,50 @@ export async function configurePluginDependency(profileDir) {
   manifest.dependencies[packageName] = dependency;
   if (!bundles.includes(packageName)) bundles.push(packageName);
   await writeFile(manifestFile, JSON.stringify(manifest, null, 2) + '\n');
+}
+
+/**
+ * Locate the installed AI Shell runtime.
+ *
+ * Windows: the desktop installer layout `%LOCALAPPDATA%\Programs\AI Shell`.
+ * Linux:   the official install.sh layout `~/.aishell-app/linux-unpacked`
+ *          (Electron binary `@deepseek-aidsh-desktop` next to `resources/`).
+ * Both are run in Node mode (ELECTRON_RUN_AS_NODE=1) against the same
+ * `resources/app.asar/dsh/.../dsh-desktop-host/lib/cli.js` entry that the
+ * official `aishell` launcher uses. SAC_AI_SHELL_INSTALL overrides the root.
+ */
+export function resolveAiShellInstall({ platform = process.platform, env = process.env, homedir = os.homedir() } = {}) {
+  let installDir;
+  let binaryName;
+  if (platform === 'win32') {
+    installDir = env.SAC_AI_SHELL_INSTALL || path.win32.join(env.LOCALAPPDATA || '', 'Programs', 'AI Shell');
+    binaryName = 'AI Shell.exe';
+  } else if (platform === 'linux') {
+    installDir = env.SAC_AI_SHELL_INSTALL || path.posix.join(homedir, '.aishell-app', 'linux-unpacked');
+    binaryName = '@deepseek-aidsh-desktop';
+  } else {
+    throw new Error(`本地启动器仅支持 Windows 与 Linux 上安装的 AI Shell（当前平台：${platform}）。`);
+  }
+  const join = platform === 'win32' ? path.win32.join : path.posix.join;
+  const resources = join(installDir, 'resources');
+  return {
+    installDir,
+    executable: join(installDir, binaryName),
+    resources,
+    cli: join(resources, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js'),
+    preinstall: join(resources, 'aishell-payload', 'aishell-preinstall.mjs')
+  };
+}
+
+/** Fail early with an actionable message instead of an opaque spawn ENOENT. */
+export function assertAiShellInstall(install, exists = existsSync) {
+  // app.asar is a file on disk; paths inside it are only readable by the Electron runtime itself.
+  const asar = install.cli.slice(0, install.cli.indexOf('app.asar') + 'app.asar'.length);
+  const missing = [install.executable, asar, install.preinstall].filter((file) => !exists(file));
+  if (missing.length) {
+    throw new Error('未找到 AI Shell 安装（' + install.installDir + '），缺少：' + missing.join('、') +
+      '。Linux 请先执行官方 install.sh 安装，或用 SAC_AI_SHELL_INSTALL 指向 linux-unpacked 目录。');
+  }
 }
 
 export function buildHostArgs({ cli, profile, overlay, port, noOpen }) {
@@ -115,7 +160,8 @@ export function buildPreviewPresetOverrides() {
 }
 
 async function main() {
-  if (process.platform !== 'win32') throw new Error('本地启动器需要 Windows AI Shell 桌面安装。');
+  const install = resolveAiShellInstall();
+  assertAiShellInstall(install);
   const { values } = parseArgs({ options: {
     port: { type: 'string', default: DEFAULT_WEB_PORT },
     'admin-port': { type: 'string', default: DEFAULT_ADMIN_PORT },
@@ -144,11 +190,7 @@ async function main() {
   const entryWorkspacePath = path.join(stateDir, 'workspaces', 'solutions');
   const catalogDir = values['catalog-dir'] ? path.resolve(values['catalog-dir']) : path.join(stateDir, 'catalog');
 
-  const installDir = process.env.SAC_AI_SHELL_INSTALL || path.join(process.env.LOCALAPPDATA, 'Programs', 'AI Shell');
-  const executable = path.join(installDir, 'AI Shell.exe');
-  const resources = path.join(installDir, 'resources');
-  const cli = path.join(resources, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js');
-  const preinstall = path.join(resources, 'aishell-payload', 'aishell-preinstall.mjs');
+  const { executable, cli, preinstall } = install;
   const env = {
     ...process.env,
     DSH_HOME: stateDir,
@@ -192,15 +234,19 @@ async function main() {
     SAC_CATALOG_DIR: catalogDir,
     SAC_WORKBENCH_WEB_URL: `http://127.0.0.1:${values.port}`
   };
-  let stopAdmin = null;
-  process.once('SIGINT', () => stopAdmin?.());
-  process.once('SIGTERM', () => stopAdmin?.());
-  stopAdmin = startSupervisedChild({ label: 'sac-admin' }, () => spawn(process.execPath, [path.join(pluginDir, 'admin.js')], {
+  const stopAdmin = startSupervisedChild({ label: 'sac-admin' }, () => spawn(process.execPath, [path.join(pluginDir, 'admin.js')], {
     env: adminEnv,
     stdio: ['ignore', 'inherit', 'inherit'],
     windowsHide: true
   }));
-  await runSupervised({ label: 'sac-web' }, () => run(executable, args, env));
+  const stopHost = startSupervisedChild({ label: 'sac-web' }, () => spawn(executable, args, {
+    env,
+    stdio: 'inherit',
+    windowsHide: true
+  }));
+  // Stop both supervised children (and their restart loops); the launcher then exits once they are gone.
+  const shutdown = () => { stopHost(); stopAdmin(); };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, shutdown);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
