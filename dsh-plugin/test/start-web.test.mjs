@@ -4,11 +4,21 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  assertAiShellInstall, buildHostArgs, buildPreviewPresetOverrides, configurePluginDependency, startSupervisedChild,
+  assertAiShellInstall, buildDeploymentPresetBlock, buildHostArgs, buildPreviewPresetOverrides, configurePluginDependency, startSupervisedChild,
   DEFAULT_WEB_PORT, DEFAULT_ADMIN_PORT, resolveAiShellInstall
 } from '../start-web.js';
 
 const hostCli = ['app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js'];
+
+test('deployment preset copies the installed Standard composition and preserves conditional tools', () => {
+  const source = '- id: preset-standard\n  name: preset\n  config:\n    id: standard\n    plugins:\n      - id: tool-pwsh\n        disabled: !!js process.platform !== "win32"\n- id: preset-ptc\n  config:\n    id: ptc\n';
+  const block = buildDeploymentPresetBlock(source);
+  assert.match(block, /id: preset-deployment/);
+  assert.match(block, /id: deployment/);
+  assert.match(block, /name: 部署模式/);
+  assert.match(block, /!!js process\.platform/);
+  assert.doesNotMatch(block, /preset-ptc/);
+});
 
 test('Linux launcher resolves the official install.sh layout under ~/.aishell-app', () => {
   const install = resolveAiShellInstall({ platform: 'linux', env: {}, homedir: '/home/dev' });

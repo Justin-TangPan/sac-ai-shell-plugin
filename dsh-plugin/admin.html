@@ -111,6 +111,7 @@ code{background:#f2f4f7;padding:1px 6px;border-radius:5px}
   <nav id="sidenav">
     <button data-view="assets">方案管理</button>
     <button data-view="publish">发布中心</button>
+    <button data-view="experience">用户端体验</button>
   </nav>
   <main id="main"></main>
 </div>
@@ -161,7 +162,7 @@ const JSON_DEFAULTS = {
 };
 const DEFAULTS = { version:'1.0.0', epsVar:'enterprise_project_id', output:'app_url', visibility:'internal_test', recommended:false, displayOrder:0, bom:[], delivery: JSON_DEFAULTS.delivery };
 
-const state = { username:'', token:'', rows:[], activeId:null, view:'assets', tab:'basic', dirty:false, editingNew:false, editorSeed:{ values:DEFAULTS, clearId:false, bumpVersion:false } };
+const state = { username:'', token:'', rows:[], activeId:null, view:'assets', tab:'basic', dirty:false, editingNew:false, editorSeed:{ values:DEFAULTS, clearId:false, bumpVersion:false }, experience:null };
 const controls = new Map();
 
 function tell(message, error = false) {
@@ -579,11 +580,48 @@ function openVersions(id) {
 }
 
 /* ---------- navigation & bootstrap ---------- */
+async function renderExperience() {
+  const doc = await api('experience');
+  state.experience = doc;
+  if (state.view !== 'experience') return;
+  byId('main').innerHTML = `
+    <h1 class="page-title">用户端体验</h1>
+    <p class="page-sub">设置保存后刷新用户端即可生效。开关只控制界面展示，云操作仍受原有权限与审批约束。</p>
+    <div class="card">
+      <h3>界面入口</h3>
+      <label><input type="checkbox" id="exp-plugins" ${doc.config.showPlugins ? 'checked' : ''}> 显示插件入口</label><br>
+      <label><input type="checkbox" id="exp-automation" ${doc.config.showAutomation ? 'checked' : ''}> 显示自动化任务入口</label><br>
+      <label><input type="checkbox" id="exp-advanced" ${doc.config.showAdvancedSettings ? 'checked' : ''}> 显示进阶设置（通用设置与 Agent 预设始终显示）</label>
+    </div>
+    <div class="card">
+      <h3>全局回答提示词</h3>
+      <p class="hint">作用于解决方案实践会话，优先简洁回应；不改变真实工具结果和审批要求。最多 600 字。</p>
+      <textarea id="exp-prompt" maxlength="600" rows="6">${esc(doc.config.concisePrompt)}</textarea>
+      <div class="actions"><button class="primary" id="exp-save" type="button">保存设置</button><button id="exp-revert" type="button" ${doc.history.length ? '' : 'disabled'}>回退上个版本</button></div>
+      <p class="hint">当前版本 ${doc.revision} · 可回退 ${doc.history.length} 次</p>
+    </div>`;
+  byId('exp-save').addEventListener('click', run(async () => {
+    await api('experience', { revision:doc.revision, config: {
+      showPlugins:byId('exp-plugins').checked,
+      showAutomation:byId('exp-automation').checked,
+      showAdvancedSettings:byId('exp-advanced').checked,
+      concisePrompt:byId('exp-prompt').value
+    }});
+    await renderExperience();
+    return '用户端体验设置已保存。';
+  }));
+  byId('exp-revert').addEventListener('click', run(async () => {
+    await api('experience', { revision:doc.revision, restorePrevious:true });
+    await renderExperience();
+    return '已回退到上个版本。';
+  }));
+}
 function render() {
   renderShell();
   if (state.view === 'assets') renderAssets();
   else if (state.view === 'publish') renderPublish();
   else if (state.view === 'system') renderSystem();
+  else if (state.view === 'experience') void renderExperience().catch((e) => tell(e.message, true));
 }
 function wireNav() {
   document.querySelectorAll('#sidenav button[data-view]').forEach((b) => {

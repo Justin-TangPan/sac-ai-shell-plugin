@@ -10,6 +10,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
+    /* INLINE_PRICE_PRESENTATION */
     const STAGES = [
       ['plan', '方案规划'],
       ['select', '资源选购'],
@@ -130,7 +131,7 @@ function buildCSS() {
 
 /* ===== L4 底栏 ===== */
 .aiwb2-foot{border-top:1px solid var(--line);padding:14px 22px;background:#fff;display:flex;align-items:center;gap:16px;flex-wrap:wrap;flex:none}
-.aiwb2-foot .aiwb2-btn.pri{margin-left:auto}
+.aiwb2-foot > .aiwb2-btn{margin-left:auto;flex:none}
 .aiwb2-footcost{display:flex;flex-direction:column;line-height:1.2}
 .aiwb2-footcost .lbl{font-size:11px;color:var(--mut)}
 .aiwb2-footcost .row{display:flex;align-items:baseline;gap:6px}
@@ -236,7 +237,7 @@ function buildCSS() {
   .aiwb2-grid{grid-template-columns:1fr;gap:8px 0}
   .aiwb2-price{font-size:23px}
   .aiwb2-foot{padding:10px 12px}
-  .aiwb2-foot .aiwb2-btn.pri{margin-left:0;width:100%}
+  .aiwb2-foot > .aiwb2-btn{margin-left:0;width:100%}
   .aiwb2-btn{padding:7px 14px;font-size:12px}
   .aiwb2-btn.pri{padding:9px 16px}
   .aiwb2-check-rows{grid-template-columns:1fr}
@@ -297,7 +298,7 @@ function buildCSS() {
     // ============ API 通道（fetch /api/aiwb；Host 侧 connection.fetch 注册路由） ============
     function makeApi() {
       let mutationToken = null;
-      const readActions = new Set(['get', 'credstatus', 'instance', 'dshsessions', 'mine', 'designs', 'events', 'cost', 'ops', 'sessions', 'resolveentry', 'catalog']);
+      const readActions = new Set(['get', 'credstatus', 'instance', 'dshsessions', 'mine', 'designs', 'events', 'cost', 'ops', 'sessions', 'resolveentry', 'catalog', 'experience', 'flavors', 'tariffs']);
       const asQuery = (action, args) => {
         const params = new URLSearchParams();
         params.set('action', String(action));
@@ -605,16 +606,28 @@ function buildCSS() {
           saving ? '正在保存…' : saveError ? '保存未成功，请检查密码要求。输入内容已保留。' : value && value !== saved.current ? '已输入，离开输入框后保存' : value || configured ? '密码已填写；输入新密码可替换' : '密码仅用于实例登录'));
     }
 
-    function StageSelect({ v, api, busy, act, dsh, saveSecret }) {
+    function StageSelect({ v, api, busy, act, dsh, saveSecret, tariffState }) {
       const qdvRef = React.useRef(null);
       const [epsAcknowledged, setEpsAcknowledged] = React.useState(false);
       const [precheckRunning, setPrecheckRunning] = React.useState(false);
+      const [flavorCatalog, setFlavorCatalog] = React.useState({ loading: true, options: [], error: null });
       const cfg = v.config || {};
       const schema = v.schema || {};
       const locked = v.configLocked;
       const val = v.validation || { ok: true, errors: [] };
       const quote = v.quote;
       const billing = cfg.billing;
+      React.useEffect(() => {
+        if (!v.solution?.published) return;
+        let cancelled = false;
+        setFlavorCatalog({ loading: true, options: [], error: null });
+        api.call('flavors', { sid: v.conversation.id, billingMode: cfg.charging_mode || 'postPaid' })
+          .then((result) => { if (!cancelled) setFlavorCatalog(result?.ok
+            ? { loading: false, options: result.options || result.payload?.options || [], error: null }
+            : { loading: false, options: [], error: result?.error?.message || '可售规格查询失败' }); })
+          .catch((error) => { if (!cancelled) setFlavorCatalog({ loading: false, options: [], error: String(error?.message || error) }); });
+        return () => { cancelled = true; };
+      }, [v.solution?.published, v.conversation.id, cfg.charging_mode]);
       // quote_detail_view：同一报价只记一次（V2.6 §9.3 P1）
       React.useEffect(() => {
         if (quote?.id && qdvRef.current !== quote.id) {
@@ -631,8 +644,15 @@ function buildCSS() {
             fields.map((k) => {
               const f = schema[k];
               return h('div', { className: 'aiwb2-field', key: k },
-                h('label', null, f.label || k),
-                f.type === 'secret' ? h(SecretParameterInput, { key: v.conversation.id + ':' + k, sessionId: v.conversation.id, name: k, field: f, configured: Boolean(cfg[k]), disabled: locked || busy, saveValue: value => saveSecret(k, value) }) : f.type === 'text' ? h('input', {
+                h('label', k === 'ecs_flavor_id' ? { htmlFor: 'aiwb-param-ecs-flavor' } : null, f.label || k),
+                f.type === 'secret' ? h(SecretParameterInput, { key: v.conversation.id + ':' + k, sessionId: v.conversation.id, name: k, field: f, configured: Boolean(cfg[k]), disabled: locked || busy, saveValue: value => saveSecret(k, value) }) : k === 'ecs_flavor_id' && v.solution.published ? h(React.Fragment, null,
+                  h('select', { id: 'aiwb-param-ecs-flavor', className: 'aiwb2-sel', style: { width: '100%' }, value: String(cfg[k] || ''),
+                    disabled: locked || busy || flavorCatalog.loading || !flavorCatalog.options.length,
+                    onChange: (e) => act('set', { key: k, value: e.target.value }) },
+                    !flavorCatalog.options.some((o) => o.id === cfg[k]) ? h('option', { value: String(cfg[k] || '') }, flavorCatalog.loading ? '正在查询可售规格…' : `当前配置 ${cfg[k] || '未选择'}（未核验）`) : null,
+                    flavorCatalog.options.map((o) => h('option', { key: o.id, value: o.id }, o.label))),
+                  flavorCatalog.error ? h('div', { role: 'status', className: 'aiwb2-warn' }, flavorCatalog.error) : null)
+                  : f.type === 'text' ? h('input', {
                   type: 'text', defaultValue: String(cfg[k]), key: String(cfg[k]), maxLength: f.maxLength,
                   required: f.required, pattern: f.pattern, disabled: locked || busy,
                   placeholder: f.required ? '请输入当前账号已有的资源名称' : '可选',
@@ -648,6 +668,13 @@ function buildCSS() {
                   return h('option', { key: o, value: o }, label + (String(f.default) === String(o) ? '（默认）' : ''));
                 })));
             }))),
+        v.solution.published ? h('section', { className: 'aiwb2-card', 'aria-label': '公开价参考' },
+          h('b', null, cfg.charging_mode === 'prePaid' ? '包月计费参考' : '按需计费参考'),
+          h('div', { className: 'aiwb2-price', style: { marginTop: 8 } }, tariffState.loading ? '正在查询单位价格…'
+            : tariffState.tariffs ? presentQuote({ billingMode: cfg.charging_mode,
+              quote: cfg.charging_mode === 'prePaid' ? { totalMonthly: tariffState.tariffs.resource.total } : { totalHourly: tariffState.tariffs.resource.total },
+              traffic: tariffState.tariffs.traffic }).summary : tariffState.error || '单位价格暂不可用'),
+          h('p', { className: 'aiwb2-hint' }, tariffState.tariffs?.note || '公开价参考，实际成交价以华为云订单为准。')) : null,
         v.solution.published ? (() => {
           const summary = buildDeploymentCheckSummary({ schema, config: cfg, validation: val, evidence: v.hostDeployment, epsAcknowledged, checking: precheckRunning });
           const badge = summary.status === '通过' ? 'ok' : summary.status === '未通过' ? 'bad' : summary.status === '检查中' ? 'run' : 'pending';
@@ -1176,6 +1203,18 @@ function buildCSS() {
       )?.key;
       const schemaRef = React.useRef(null);
       const [permissionMode, setPermissionMode] = React.useState(null);
+      const [tariffState, setTariffState] = React.useState({ loading: true, tariffs: null, error: null });
+      React.useEffect(() => {
+        if (!view?.solution?.published || !view?.conversation?.id) return;
+        let cancelled = false;
+        setTariffState({ loading: true, tariffs: null, error: null });
+        api.call('tariffs', { sid: view.conversation.id })
+          .then((result) => { if (!cancelled) setTariffState(result?.ok
+            ? { loading: false, tariffs: result.tariffs || null, error: null }
+            : { loading: false, tariffs: null, error: result?.error?.message || '公开价查询失败' }); })
+          .catch((error) => { if (!cancelled) setTariffState({ loading: false, tariffs: null, error: String(error?.message || error) }); });
+        return () => { cancelled = true; };
+      }, [view?.solution?.published, view?.conversation?.id, view?.config?.ecs_flavor_id, view?.config?.system_disk_size, view?.config?.charging_mode, view?.config?.charging_unit]);
 
       const refresh = React.useCallback(async () => {
         try {
@@ -1303,6 +1342,9 @@ function buildCSS() {
       if (!view) return h('div', { className: 'aiwb2' }, h('style', null, css), h('div', { className: 'aiwb2-line' }, '正在加载解决方案实践工作台…'));
 
       const v = view;
+      const tariffDisplay = tariffState.tariffs ? presentQuote({ billingMode: v.config?.charging_mode,
+        quote: v.config?.charging_mode === 'prePaid' ? { totalMonthly: tariffState.tariffs.resource.total } : { totalHourly: tariffState.tariffs.resource.total },
+        traffic: tariffState.tariffs.traffic }) : null;
       const cap = opCapabilities(v);
       // 会话切换（面板操作区）：拉取目标会话视图；切换后同步 DSH 会话绑定（绑定失败不阻断，见 bind 通道）
       const switchTo = async (sid, readyView) => {
@@ -1369,7 +1411,7 @@ function buildCSS() {
       };
       // L4 底栏费用（资源选购/确认场景展示；规划阶段不展示费用——需求 PL-02）
       const hostQuote = v.solution?.published && v.hostDeployment?.quote?.complete === true ? v.hostDeployment.quote : null;
-      const showFootCost = ['select', 'deliver', 'use', 'ops'].includes(v.conversation.stage) && (v.quote || v.design?.price || hostQuote || (v.solution?.published && v.conversation.stage === 'select'));
+      const showFootCost = ['select', 'deliver', 'use', 'ops'].includes(v.conversation.stage) && (v.quote || v.design?.price || hostQuote || v.solution?.published);
       const footQuote = v.quote?.status === 'valid' ? v.quote : hostQuote
         ? { total: hostQuote.totalMonthly, unit: hostQuote.period === 'month' ? '元 / 月' : `元/${hostQuote.period}` }
         : null;
@@ -1404,7 +1446,7 @@ function buildCSS() {
           h('div', { className: 'aiwb2-h1sub' }, bigSub),
           v.solution.published && v.conversation.stage === 'plan' ? h(PublishedPlan, { v })
             : v.conversation.stage === 'plan' ? h(StagePlan, { v })
-            : v.conversation.stage === 'select' ? h(StageSelect, { v, api, busy, act, dsh: activeChat, saveSecret })
+            : v.conversation.stage === 'select' ? h(StageSelect, { v, api, busy, act, dsh: activeChat, saveSecret, tariffState })
               : v.conversation.stage === 'deliver' ? h(StageDeliver, { v, api, busy, act, openConfirm: openDeployConfirm })                : v.conversation.stage === 'use' ? h(StageUse, { v, act })
                   : h(StageOps, { v, api, busy, act, openUninstall, openResize }),
           (error || v.rfsSubmission?.error?.message) ? h('div', { className: 'aiwb2-note', role: 'alert' }, `最近一次操作异常：${error || v.rfsSubmission.error.message}`) : null),
@@ -1412,9 +1454,11 @@ function buildCSS() {
         h('div', { className: 'aiwb2-foot' },
           showFootCost
             ? h('div', { className: 'aiwb2-footcost' },
-                h('span', { className: 'lbl' }, v.solution?.published && !footQuote ? '费用' : '预计资源费用'),
-                v.solution?.published && !footQuote
-                  ? h('span', { style: { fontSize: 12, color: '#687381' } }, '尚未获取真实报价')
+                h('span', { className: 'lbl' }, v.solution?.published ? '公开价参考' : '预计资源费用'),
+                v.solution?.published
+                  ? h('div', { className: 'row' },
+                      h('span', { className: 'aiwb2-price' }, tariffDisplay?.summary || (tariffState.loading ? '正在查询单位价格…' : tariffState.error || '单位价格暂不可用')),
+                      v.conversation.stage === 'select' && (v.quote || v.hostDeployment?.quote) ? h('button', { className: 'aiwb2-datalink', onClick: () => setModal({ kind: 'quoteDetail' }) }, '查看真实询价') : null)
                   : h('div', { className: 'row' },
                   h('span', { className: 'aiwb2-price' }, `¥${footQuote?.total || v.design?.price?.total || '—'}`),
                   h('small', { style: { fontSize: 11, color: '#696f7b' } }, footQuote?.unit || '元 / 1个月（模拟）'),
@@ -1469,7 +1513,8 @@ function buildCSS() {
           Object.entries(v.config)
             .filter(([k]) => v.schema?.[k]?.type !== 'secret')
             .map(([k, val]) => h('div', { className: 'aiwb2-mrow', key: k }, h('span', null, v.schema?.[k]?.label || k), h('b', null, String(val)))),
-          h('div', { className: 'aiwb2-mrow' }, h('span', null, '预估费用'), h('b', { className: 'aiwb2-price' }, `¥${v.quote?.total || '—'} ${v.quote?.unit || ''}`))) : null,
+          h('div', { className: 'aiwb2-mrow' }, h('span', null, '公开价参考'), h('b', { className: 'aiwb2-price' }, tariffDisplay?.summary || '单位价格暂不可用')),
+          h('div', { className: 'aiwb2-note' }, '实际成交价、优惠及其他费用以华为云订单为准。')) : null,
         // —— 卸载确认弹窗（OP-05，双重确认）——
         modal?.kind === 'uninstall' ? h(UninstallModal, { ctx, api, v, dsh: activeChat, onClose: () => setModal(null), onDone: refresh }) : null,
         // —— 扩容确认弹窗（OP-04，仅升配 + 双确认）——
@@ -1481,15 +1526,24 @@ function buildCSS() {
           actions: [h('button', { className: 'aiwb2-btn', onClick: () => setModal(null) }, '关闭')]
         },
           h('div', { className: 'aiwb2-warn' }, v.solution?.published
-            ? '按当前模板与配置的真实询价；模型推理、超额流量等费用另计，金额不等于最终账单。'
+            ? '公开单位价格与真实询价分别列示。出云流量按实际 GB 用量计费；实际账单以华为云订单为准。'
             : '以下为引擎模拟估算（非最终账单）；模型调用、超额流量等额外费用由应用侧计费。'),
+          v.solution?.published && tariffDisplay ? h(React.Fragment, null,
+            h('div', { className: 'aiwb2-mrow' }, h('b', null, '公开价参考'), h('b', { className: 'aiwb2-price' }, tariffDisplay.summary)),
+            h('div', { className: 'aiwb2-mrow' }, h('span', null, 'ECS'), h('span', null, `¥${tariffState.tariffs.resource.ecs} /${tariffDisplay.period === 'hour' ? '小时' : '月'}`)),
+            h('div', { className: 'aiwb2-mrow' }, h('span', null, `系统盘 ${tariffState.tariffs.resource.systemDiskSize} GB`), h('span', null, `¥${tariffState.tariffs.resource.systemDisk} /${tariffDisplay.period === 'hour' ? '小时' : '月'}`)),
+            h('div', { className: 'aiwb2-mrow' }, h('span', null, '出云流量'), h('span', null, tariffDisplay.traffic || '单价待查询')),
+            h('div', { className: 'aiwb2-note' }, tariffState.tariffs.note)) : null,
+          v.solution?.published && (v.quote || v.hostDeployment?.quote) ? h('b', null, '当前部署清单询价') : null,
           v.solution?.published
             ? ((v.quote?.status === 'valid' ? v.quote?.items : v.hostDeployment?.quote?.items) || []).map((it, i) =>
                 h('div', { className: 'aiwb2-mrow', key: i }, h('span', null, it.address || it.name), h('b', null, it.amount == null && it.monthly == null ? '未计价' : `¥${Number(it.amount ?? it.monthly).toFixed(2)}`)))
             : ((v.quote?.status === 'valid' ? v.quote?.items : v.design?.price?.items) || []).map((it, i) =>
                 h('div', { className: 'aiwb2-mrow', key: i }, h('span', null, it.name), h('b', null, `¥${it.amount}`))),
-          h('div', { className: 'aiwb2-mrow' }, h('b', null, '合计'),
-            h('b', { style: { color: '#c7000b' } }, `¥${footQuote?.total || v.quote?.total || v.design?.price?.total || '—'}`))) : null);
+          h('div', { className: 'aiwb2-mrow' }, h('b', null, v.solution?.published ? '清单估算小计' : '合计'),
+            h('b', { style: { color: '#c7000b' } }, v.solution?.published
+              ? (v.hostDeployment?.quote?.totalMonthly != null ? `¥${v.hostDeployment.quote.totalMonthly} /月（参考估算）` : v.quote?.total != null ? `¥${v.quote.total} ${v.quote.unit || ''}` : '尚无真实询价')
+              : `¥${footQuote?.total || v.quote?.total || v.design?.price?.total || '—'}`))) : null);
     }
 
     function UninstallModal({ ctx, api, v, dsh, onClose, onDone }) {
@@ -1764,9 +1818,50 @@ function buildCSS() {
     // ============ 模块主体 ============
     const TAB_ID = '@local/ai-deploy-workbench';
     const PANEL_TITLE = '解决方案实践';
+    function installExperienceControls() {
+      if (typeof document?.head?.appendChild !== 'function' || typeof document?.querySelectorAll !== 'function' || typeof MutationObserver !== 'function') return () => {};
+      const api = makeApi();
+      let config = { showPlugins: false, showAutomation: false, showAdvancedSettings: false };
+      const style = document.createElement('style');
+      style.id = 'aiwb-experience-controls';
+      document.head.appendChild(style);
+      const labels = {
+        plugins: ['Plugins', '插件'],
+        automation: ['Automation tasks', '自动化任务'],
+        advanced: ['Models', '模型', 'Built-in plugins', '内置插件', 'Configuration', '配置文件', 'Open configuration file', '打开配置文件']
+      };
+      const update = () => {
+        const rules = [];
+        if (!config.showPlugins) rules.push('button[aria-label="Plugins"]', 'button[aria-label="插件"]');
+        if (!config.showAutomation) rules.push('button[aria-label="Automation tasks"]', 'button[aria-label="自动化任务"]');
+        style.textContent = (rules.length ? rules.join(',') + '{display:none!important}' : '') + '\nbutton[data-aiwb-experience-hidden="true"]{display:none!important}';
+        for (const button of document.querySelectorAll('button')) {
+          const name = (button.getAttribute('aria-label') || button.textContent || '').trim();
+          const inSettings = !!button.closest('[role="dialog"]');
+          const hide = (!config.showPlugins && labels.plugins.includes(name)) ||
+            (!config.showAutomation && labels.automation.includes(name)) ||
+            (!config.showAdvancedSettings && inSettings && labels.advanced.includes(name));
+          if (hide) button.dataset.aiwbExperienceHidden = 'true';
+          else delete button.dataset.aiwbExperienceHidden;
+        }
+      };
+      const observer = new MutationObserver(update);
+      observer.observe(document.body, { childList: true, subtree: true });
+      const refresh = async () => {
+        const result = await api.call('experience');
+        if (result?.ok && result.config) { config = result.config; update(); }
+      };
+      void refresh();
+      const timer = setInterval(refresh, 30000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
+      return () => { clearInterval(timer); observer.disconnect(); style.remove(); };
+    }
+
     return {
       inject: ['slots', 'sessions', 'uiWorkspace', 'uiSession', 'workspaces'],
       apply(ctx) {
+        const stopExperienceControls = installExperienceControls();
+        ctx.effect(() => stopExperienceControls, 'ai-deploy-workbench: experience controls');
         boundCtx = ctx;
         const brandMark = ({ size = 24, className }) => h('svg', { width: size, height: size, className, viewBox: '0 0 24 24', 'aria-hidden': 'true' },
           h('rect', { x: 1, y: 1, width: 22, height: 22, rx: 5, fill: '#c7000b' }),

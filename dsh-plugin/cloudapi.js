@@ -1,4 +1,5 @@
 // cloudapi.js — 华为云 API 集成层（SDK-HMAC-SHA256 签名 + 只读查询 + OBS 对象读写 + P3 真实预检）。
+import { intersectSaleableFlavors } from './saleable-flavors.js';
 // 凭据边界：AK/SK 经 getCredentials 注入，仅 Host 进程内存使用；不进入 Prompt/日志/业务文件（TF-01 红线）。
 // 返回契约：统一 {ok:true,...} / {ok:false,error:{code,message}}。
 // 预检三态：{ok:true,status:'pass'|'fail'|'unknown',item,api,evidence:{...},reason?}——unknown 必须阻断部署（红线）。
@@ -449,6 +450,51 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
       } catch (e) {
         return { ok: false, error: { code: 'PARSE_ERROR', message: `带宽限制解析失败：${e?.message || e}` } };
       }
+    },
+
+    /** Only return template-compatible commercially offered flavors verified in every
+     * shared central AZ. The template chooses AZ names[0], so a single-AZ catalog
+     * could otherwise advertise an ID that fails at deployment time. */
+    async listSaleableFlavors({ region: regionName, projectId: pid, billingMode = 'postPaid' } = {}) {
+      const rn = regionName || region;
+      const pj = pid || cachedProjectId;
+      if (!pj) return { ok: false, error: { code: 'PROJECT_REQUIRED', message: '缺少 projectId（先 discoverProject）' } };
+      if (!['postPaid', 'prePaid'].includes(billingMode)) return { ok: false, error: { code: 'BILLING_MODE_INVALID', message: '仅支持按需或包年包月计费' } };
+      const endpoint = `https://ecs.${rn}.myhuaweicloud.com`;
+      const azResponse = await call('GET', `${endpoint}/v1/${pj}/availability-zones`);
+      if (!azResponse.ok) return { ok: false, error: azResponse.error, status: azResponse.status };
+      let zones;
+      try {
+        const rows = JSON.parse(azResponse.text).availability_zones;
+        if (!Array.isArray(rows)) throw new Error('缺少 availability_zones');
+        zones = rows.filter((x) => x?.availability_zone_id && x.type === 'Center' && x.mode === 'shared').map((x) => x.availability_zone_id);
+      } catch (error) { return { ok: false, error: { code: 'AZ_PARSE_ERROR', message: String(error.message).slice(0, 160) } }; }
+      if (!zones.length) return { ok: false, error: { code: 'AZ_UNVERIFIED', message: '未取得可核验的共享中心可用区' } };
+      if (zones.length > 12) return { ok: false, error: { code: 'AZ_LIMIT', message: '可用区过多，无法安全验证所有可用区' } };
+      const azResults = [];
+      for (const az of zones) {
+        const rows = [];
+        let marker = '';
+        for (let page = 0; page < 20; page++) {
+          const query = new URLSearchParams({ availability_zone: az, limit: '1000' });
+          if (marker) query.set('marker', marker);
+          const response = await call('GET', `${endpoint}/v1/${pj}/cloudservers/flavors?${query}`);
+          if (!response.ok) return { ok: false, error: response.error, status: response.status, az };
+          let items;
+          try {
+            items = JSON.parse(response.text).flavors;
+            if (!Array.isArray(items)) throw new Error('缺少 flavors');
+          } catch (error) { return { ok: false, error: { code: 'FLAVOR_PARSE_ERROR', message: String(error.message).slice(0, 160) }, az }; }
+          rows.push(...items);
+          if (items.length < 1000) break;
+          marker = String(items.at(-1)?.id || '');
+          if (!marker || page === 19) return { ok: false, error: { code: 'FLAVOR_PAGE_LIMIT', message: '规格分页无法完整读取' }, az };
+        }
+        azResults.push(rows);
+      }
+      return { ok: true, region: rn, projectId: pj, billingMode, zones,
+        options: intersectSaleableFlavors(azResults, billingMode), checkedAt: isoNow(),
+        evidence: { api: 'ECS List AZs + List Flavor Details and Extended Information', azCount: zones.length } };
     },
 
     /** ECS 规格可售（ListFlavors 确认存在；ListFlavorSellPolicies 仅适用于竞价计费规格策略）。

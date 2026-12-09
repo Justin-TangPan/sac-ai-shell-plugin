@@ -28,6 +28,8 @@ import { fixedWorkflow } from './fixed-workflow.js';
 import { parameterValueAllowed } from './parameter-schema.js';
 import { createRfsDeploymentChannel } from './rfs-channel.js';
 import { runRfsCleanup, runRfsDeployment } from './rfs-deploy.js';
+import { readExperience } from './experience-config.js';
+import { lookupTemplateTariffs } from './quote-tariffs.js';
 
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url));
 const hostProfileDir = process.env.SAC_DSH_PROFILE_DIR
@@ -115,15 +117,17 @@ function verifiedTerraformBinary(dataFile) {
   finally { if (descriptor !== undefined) fs.closeSync(descriptor); }
 }
 
-function buildPromptSection(engine, dshSessionId, terraformBinary) {
+function buildPromptSection(engine, dshSessionId, terraformBinary, experienceFile) {
   const common = '只在用户明确询问解决方案实践时使用 solution_* 工具。普通问答保持原有 Agent 行为。查询历史方案请使用 solution_instances。';
+  const concise = readExperience(experienceFile).config.concisePrompt;
   const session = engine.boundSession(dshSessionId);
-  if (!session) return common;
+  if (!session) return [common, concise].filter(Boolean).join('\n');
   const asset = session.release;
   const stage = session.stage || 'plan';
   const includeDeliveryRules = !['plan'].includes(stage);
   return [
     common,
+    concise,
     '此对话已关联固定方案业务会话 ' + session.id + '，用 solution_workbench 查看或修改允许的参数。工作台的结构化状态是配置与执行结果的依据。',
     '固定方案只能调整已发布模板允许的参数。禁止改写 Terraform、增删资源拓扑，也不得绕过方案预检、授权和部署通道。',
     '首次从方案链接进入时只展示方案用途、场景、架构和下一步操作；只用 overview 读取面板数据，不展示参数细节。用户明确要求后再进入询价、预检或部署。',
@@ -143,6 +147,7 @@ export function apply(ctx, config = {}) {
     eventsFile: config.eventsFile || path.join(os.homedir(), '.aishell', 'ai-deploy-workbench', 'events.json'),
     assetsDir: config.assetsDir || path.join(PLUGIN_DIR, 'assets'),
     catalogDir: config.catalogDir || process.env.SAC_CATALOG_DIR || defaultCatalogDir(),
+    experienceFile: config.experienceFile || path.join(path.dirname(config.dataFile || path.join(os.homedir(), '.aishell', 'ai-deploy-workbench', 'state.json')), 'experience.json'),
     entryWorkspacePath: path.resolve(config.entryWorkspacePath || path.join(path.dirname(config.dataFile || path.join(os.homedir(), '.aishell', 'ai-deploy-workbench', 'state.json')), 'workspaces', 'solutions')),
     stepMs: config.stepMs || 1350,
     quoteTtlMin: config.quoteTtlMin || 30,
@@ -839,7 +844,7 @@ export function apply(ctx, config = {}) {
     name: 'solution-workbench',
     order: 500,
     interpolate: false,
-    text: ({ agent }) => buildPromptSection(engine, agent?.id, verifiedTerraformBinary(cfg.dataFile))
+    text: ({ agent }) => buildPromptSection(engine, agent?.id, verifiedTerraformBinary(cfg.dataFile), cfg.experienceFile)
   });
 
   // ============ /api/aiwb 面板数据 API（connection 共享 fetch 通道；写法对齐 aishell-dsh-deeplink） ============
@@ -866,7 +871,7 @@ export function apply(ctx, config = {}) {
         }
         const q = (k) => params[k] == null || params[k] === '' ? undefined : String(params[k]);
         const action = q('action') || 'get';
-        const readActions = new Set(['get', 'credstatus', 'instance', 'dshsessions', 'mine', 'designs', 'events', 'cost', 'ops', 'sessions', 'resolveentry', 'catalog']);
+        const readActions = new Set(['get', 'credstatus', 'instance', 'dshsessions', 'mine', 'designs', 'events', 'cost', 'ops', 'sessions', 'resolveentry', 'catalog', 'experience', 'flavors', 'tariffs']);
         if (request.method === 'GET' && !readActions.has(action)) {
           return new Response(JSON.stringify({ ok: false, error: { code: 'POST_REQUIRED', message: '此操作需要通过已授权的面板交互提交。' } }), {
             status: 405, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', allow: 'POST' }
@@ -883,6 +888,51 @@ export function apply(ctx, config = {}) {
           }
           case 'resolveentry': r = await resolveEntry(q('solution_id'), q('version'), q('region')); break;
           case 'catalog': r = { ok: true, payload: { solutions: await catalog.listPublished() } }; break;
+          case 'experience': r = { ok: true, payload: { revision: readExperience(cfg.experienceFile).revision, config: readExperience(cfg.experienceFile).config } }; break;
+          case 'flavors': {
+            const sessionResult = engine.session({ sessionId: q('sid') });
+            const view = sessionResult?.payload?.view;
+            if (!sessionResult?.ok || !view?.solution?.published) { r = fail('WORKBENCH_UNBOUND', '请先打开已发布方案后查询可售规格。'); break; }
+            if (credentialsDisabled) { r = fail('CLOUD_DISABLED', '当前环境未启用华为云凭据，无法核验可售规格。'); break; }
+            const region = view.solution.region || 'cn-north-4';
+            const billingMode = q('billingMode') || view.config?.charging_mode || 'postPaid';
+            if (!['postPaid', 'prePaid'].includes(billingMode)) { r = fail('BILLING_MODE_INVALID', '计费模式无效。'); break; }
+            try {
+              const authPromise = nativeReadTool('aishell__auth', {});
+              const nativeCloud = createCloudApi({
+                getCredentials: resolveHuaweiCreds, region,
+                nativeProjects: async () => (await authPromise).projects,
+                nativeDomainId: async () => (await authPromise).domainId || null,
+                nativeRequest: ({ method, url, headers }) => nativeReadTool('aishell__openapi_request', { method, url, headers })
+              });
+              const project = await nativeCloud.discoverProject(region);
+              if (!project.ok) r = project;
+              else {
+                const flavors = await nativeCloud.listSaleableFlavors({ region, projectId: project.projectId, billingMode });
+                r = flavors.ok ? { ok: true, payload: flavors } : flavors;
+              }
+            } catch (error) { r = fail('FLAVOR_QUERY_FAILED', '可售规格查询失败：' + String(error?.message || error)); }
+            break;
+          }
+          case 'tariffs': {
+            const sessionResult = engine.session({ sessionId: q('sid') });
+            const view = sessionResult?.payload?.view;
+            if (!sessionResult?.ok || !view?.solution?.published) { r = fail('WORKBENCH_UNBOUND', '请先打开已发布方案后查询价格。'); break; }
+            const config = view.config || {};
+            if (config.charging_mode === 'prePaid' && config.charging_unit !== 'month') {
+              r = fail('TARIFF_TERM_UNSUPPORTED', '当前订购周期为年，月价不能代表实际订单金额；请在真实询价中查看年价。'); break;
+            }
+            try {
+              const tariffs = await lookupTemplateTariffs({
+                region: view.solution.region || 'cn-north-4',
+                flavorId: config.ecs_flavor_id,
+                systemDiskSize: config.system_disk_size,
+                billingMode: config.charging_mode
+              });
+              r = { ok: true, payload: { tariffs } };
+            } catch (error) { r = fail('TARIFF_QUERY_FAILED', '公开价查询失败：' + String(error?.message || error)); }
+            break;
+          }
           case 'entry':
             r = await enter({
               solutionId: q('solution_id'),

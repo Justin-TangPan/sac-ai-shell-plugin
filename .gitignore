@@ -6,6 +6,7 @@ data/*.db
 playwright-report/
 test-results/
 .sac-web/
+.sac-web-test/
 .sac-web-ux*/
 .sac-web-v*/
 
