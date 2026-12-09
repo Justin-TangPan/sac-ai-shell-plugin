@@ -66,13 +66,35 @@ npm test
 npm run web -- --port 5000
 ```
 
-启动器使用 Windows 已安装的 AI Shell 运行时，在本项目 `.sac-web` 下创建独立运行配置、方案目录、工作区与会话数据，不复用日常 AI Shell 的对话或工作区。服务监听 `127.0.0.1`，默认打开浏览器完成 AI Shell 本地认证（自动化验证可加 `--no-open`）。开发环境以只读姿态启动。
+启动器使用本机已安装的 AI Shell 运行时（Windows 或 Linux），在本项目 `.sac-web` 下创建独立运行配置、方案目录、工作区与会话数据，不复用日常 AI Shell 的对话或工作区。服务监听 `127.0.0.1`。
 
-需要真实询价与配额预检时：
+启动器默认值（自 0.9.2 起）：
+
+| 项 | 默认 | 说明 |
+|---|---|---|
+| 浏览器 | 不自动打开 | 启动日志会打印带 `token=` 的地址，在浏览器打开它完成 AI Shell 本地认证 |
+| 云凭据 | 启用 | 读取 AI Shell 凭证库，执行真实询价与配额预检（插件 `mode=real`） |
+| 华为云权限 | `read-write` | 宿主权限模式为 `danger-full-access`，云资源变更仍受宿主确认与审批门禁约束 |
+
+只需要只读姿态时显式指定：
 
 ```powershell
-npm run web -- --port 5000 --enable-cloud
+npm run web -- --port 5000 --huaweicloud-permission read-only
 ```
+
+### Linux
+
+```bash
+# 1. 用官方脚本安装 AI Shell（装到 ~/.aishell-app，无桌面服务器会自动补装 GTK/NSS 等运行库）
+curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/install.sh | bash
+# 2. 启动工作台与运营后台（循环重启，参数透传给 start-web.js）
+./start-sac-web.sh --port 5000
+```
+
+- 安装目录不在 `~/.aishell-app/linux-unpacked` 时，用 `SAC_AI_SHELL_INSTALL` 指向 `linux-unpacked` 目录。
+- 无桌面服务器需要 `libgtk-3-0` 等运行库（AI Shell 主程序即使以 Node 模式运行也会链接它们），官方安装脚本会检测并安装；手工解压时请自行 `apt-get install libgtk-3-0`。
+- 远程服务器上通过 SSH 端口转发在本地浏览器完成认证：`ssh -L 5000:127.0.0.1:5000 -L 6001:127.0.0.1:6001 <服务器>`，再打开启动日志里带 `token=` 的地址。
+- 停止：`Ctrl+C` 或向启动器发送 `SIGTERM`/`SIGHUP`，会一并停止 AI Shell 宿主与运营后台进程。
 
 ### 运营后台
 
