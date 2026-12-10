@@ -32,6 +32,17 @@ import { readExperience } from './experience-config.js';
 import { lookupTemplateTariffs } from './quote-tariffs.js';
 import { probeApplicationEndpoint, summarizeCesMetric } from './instance-diagnostics.js';
 
+const firstConfigValue = (config, keys) => keys
+  .map((key) => config?.[key])
+  .find((value) => value !== undefined && value !== null && String(value).trim() !== '');
+
+const pricingInputsOf = (view) => ({
+  region: view?.solution?.region || view?.solution?.regions?.[0]?.region || 'cn-north-4',
+  flavorId: firstConfigValue(view?.config, ['ecs_flavor_id', 'ecs_flavor', 'flavor_id', 'spec']),
+  systemDiskSize: firstConfigValue(view?.config, ['system_disk_size', 'disk_size', 'disk']),
+  billingMode: firstConfigValue(view?.config, ['charging_mode', 'billing']) || 'postPaid'
+});
+
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url));
 const hostProfileDir = process.env.SAC_DSH_PROFILE_DIR
   || path.join(process.env.DSH_HOME || path.join(os.homedir(), '.aishell'), 'profiles', 'desktop');
@@ -1089,11 +1100,9 @@ export function apply(ctx, config = {}) {
               r = fail('TARIFF_TERM_UNSUPPORTED', '当前订购周期为年，月价不能代表实际订单金额；请在真实询价中查看年价。'); break;
             }
             try {
+              const pricing = pricingInputsOf(view);
               const tariffs = await lookupTemplateTariffs({
-                region: view.solution.region || 'cn-north-4',
-                flavorId: config.ecs_flavor_id,
-                systemDiskSize: config.system_disk_size,
-                billingMode: config.charging_mode
+                ...pricing
               });
               r = { ok: true, payload: { tariffs } };
             } catch (error) { r = fail('TARIFF_QUERY_FAILED', '公开价查询失败：' + String(error?.message || error)); }

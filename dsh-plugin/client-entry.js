@@ -667,6 +667,7 @@ function buildCSS() {
       const [epsAcknowledged, setEpsAcknowledged] = React.useState(false);
       const [precheckRunning, setPrecheckRunning] = React.useState(false);
       const cfg = v.config || {};
+      const flavorKeys = new Set(['ecs_flavor_id', 'ecs_flavor', 'flavor_id']);
       // Offer a small, template-compatible set without a cloud read on form load.
       // Actual account/AZ availability is checked when the order is submitted.
       const visibleFlavors = [
@@ -695,9 +696,9 @@ function buildCSS() {
             fields.map((k) => {
               const f = schema[k];
               return h('div', { className: 'aiwb2-field', key: k },
-                h('label', k === 'ecs_flavor_id' ? { htmlFor: 'aiwb-param-ecs-flavor' } : null, f.label || k),
-                f.type === 'secret' ? h(SecretParameterInput, { key: v.conversation.id + ':' + k, sessionId: v.conversation.id, name: k, field: f, configured: Boolean(cfg[k]), disabled: locked || busy, saveValue: value => saveSecret(k, value) }) : k === 'ecs_flavor_id' && v.solution.published ? h(React.Fragment, null,
-                  h('select', { id: 'aiwb-param-ecs-flavor', className: 'aiwb2-sel', style: { width: '100%' }, value: String(cfg[k] || ''),
+                h('label', flavorKeys.has(k) ? { htmlFor: 'aiwb-param-flavor-' + k } : null, f.label || k),
+                f.type === 'secret' ? h(SecretParameterInput, { key: v.conversation.id + ':' + k, sessionId: v.conversation.id, name: k, field: f, configured: Boolean(cfg[k]), disabled: locked || busy, saveValue: value => saveSecret(k, value) }) : flavorKeys.has(k) && v.solution.published ? h(React.Fragment, null,
+                  h('select', { id: 'aiwb-param-flavor-' + k, className: 'aiwb2-sel', style: { width: '100%' }, value: String(cfg[k] || ''),
                     disabled: locked || busy,
                     onChange: (e) => act('set', { key: k, value: e.target.value }) },
                     cfg[k] && !visibleFlavors.some((o) => o.id === cfg[k]) ? h('option', { value: String(cfg[k]) }, `当前配置 ${cfg[k]}`) : null,
@@ -1055,8 +1056,10 @@ function buildCSS() {
     // —— 扩容弹窗（OP-04：仅升配 + 变更范围/新增费用说明 + 双确认）——
     function ResizeModal({ api, v, onClose, onDone }) {
       const inst = v.instance;
-      const opts = (v.schema?.spec?.options) || [];
-      const cur = opts.indexOf(inst?.spec);
+      const flavorKey = ['ecs_flavor_id', 'ecs_flavor', 'flavor_id'].find((key) => Array.isArray(v.schema?.[key]?.options));
+      const opts = (flavorKey && v.schema?.[flavorKey]?.options) || [];
+      const currentFlavor = flavorKey ? inst?.deployedConfig?.[flavorKey] : inst?.spec;
+      const cur = opts.indexOf(currentFlavor);
       const upgrades = cur >= 0 ? opts.filter((o, i) => i > cur) : opts;
       const [spec, setSpec] = React.useState(upgrades[0] || '');
       const [agree, setAgree] = React.useState(false);
@@ -1081,7 +1084,7 @@ function buildCSS() {
           : [h('button', { className: 'aiwb2-btn', onClick: onClose }, '关闭')]
       },
         h('div', { className: 'aiwb2-warn' }, '扩容为变更操作：仅支持升配、不可降配；变更范围仅云服务器规格，会产生新增费用（模拟报价，实际以账单为准）。'),
-        h('div', { className: 'aiwb2-mrow' }, h('span', null, '当前规格'), h('b', null, inst?.spec || '—')),
+        h('div', { className: 'aiwb2-mrow' }, h('span', null, '当前规格'), h('b', null, currentFlavor || '—')),
         upgrades.length
           ? h('div', { className: 'aiwb2-field' },
               h('label', null, '目标规格'),
@@ -1325,7 +1328,7 @@ function buildCSS() {
             : { loading: false, tariffs: null, error: result?.error?.message || '公开价查询失败' }); })
           .catch((error) => { if (!cancelled) setTariffState({ loading: false, tariffs: null, error: String(error?.message || error) }); });
         return () => { cancelled = true; };
-      }, [view?.solution?.published, view?.conversation?.id, view?.config?.ecs_flavor_id, view?.config?.system_disk_size, view?.config?.charging_mode, view?.config?.charging_unit]);
+      }, [view?.solution?.published, view?.conversation?.id, view?.config?.ecs_flavor_id, view?.config?.ecs_flavor, view?.config?.flavor_id, view?.config?.system_disk_size, view?.config?.disk_size, view?.config?.disk, view?.config?.charging_mode, view?.config?.charging_unit]);
 
       const refresh = React.useCallback(async () => {
         try {
