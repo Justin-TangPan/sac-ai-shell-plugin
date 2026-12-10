@@ -809,6 +809,7 @@ function formatPublishedOptionLabel(key, value, config = {}, defaults = {}) {
 
 function buildDeploymentCheckSummary({ schema = {}, config = {}, validation = null, evidence = null, epsAcknowledged = false, checking = false } = {}) {
   const missing = Object.entries(schema).filter(([key, field]) => field?.required === true
+    && field?.type !== 'secret'
     && (config[key] == null || String(config[key]).trim() === '')).map(([key, field]) => field?.label || (key === 'admin_password' ? '实例登录密码' : key));
   const checks = evidence?.prechecks || null;
   const quotaOnly = checks?.scope === 'quota';
@@ -1132,6 +1133,16 @@ function buildCSS() {
 .aiwb2-check-details{margin-top:9px;font-size:10px;color:var(--mut);min-width:0;overflow-wrap:anywhere}
 .aiwb2-check-details summary{cursor:pointer;padding:3px 0}
 .aiwb2-check-details .aiwb2-warn{overflow-wrap:anywhere;word-break:break-word}
+.aiwb2-quota-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:10px 12px;border:1px solid #d9e2ec;border-radius:7px;background:#f8fafc;font-size:12px}
+.aiwb2-quota-list{display:grid;gap:8px;margin-top:10px}
+.aiwb2-quota-item{padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:#fff;min-width:0}
+.aiwb2-quota-item-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;font-weight:700}
+.aiwb2-quota-detail{margin-top:5px;color:#526072;font-size:11px;line-height:1.6;overflow-wrap:anywhere}
+.aiwb2-quota-advice{margin-top:6px;padding:7px 9px;border-radius:5px;background:#fff5e9;color:#874d0a;font-size:11px;line-height:1.55}
+.aiwb2-quota-status{flex:none;padding:2px 8px;border-radius:12px;font-size:10px}
+.aiwb2-quota-status.pass{background:#e9f7ef;color:#16834d}
+.aiwb2-quota-status.fail{background:#fff0ed;color:#b3412f}
+.aiwb2-quota-status.unknown{background:#fff6e8;color:#9e5a10}
 .aiwb2-err{color:#b3412f;font-weight:600}
 .aiwb2-hint{display:flex;align-items:center;gap:6px;background:#eef6ff;border:1px solid #c9ddff;border-radius:4px;padding:10px 12px;font-size:12px;color:var(--blue);margin:8px 0}
 .aiwb2-line{margin:8px 0;color:var(--ink);font-size:13px}
@@ -1498,40 +1509,79 @@ function buildCSS() {
     }
 
     function HostDeploymentEvidence({ evidence }) {
-      if (!evidence?.available) {
-        return h('div', { className: 'aiwb2-statusline warn' },
-          h('span', null, `尚未生成与当前配置匹配的部署预检数据（${evidence?.status || 'unknown'}）。`));
+      const prechecks = evidence?.prechecks;
+      if (!prechecks) {
+        return h('div', { className: 'aiwb2-check-empty' }, '尚未运行当前配置的资源配额检查。');
       }
-      const plan = evidence.plan;
-      const quote = evidence.quote;
-      const prechecks = evidence.prechecks;
-      return h('div', { className: 'aiwb2-card' },
-        h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 8 } }, '部署计划与真实预检（只读）'),
-        evidence.deployment?.applied || evidence.deployment?.destroyed ? h('div', null,
-          h('p', null, evidence.deployment.destroyed ? '云资源已卸载（状态已核验）' : `已登记 ${evidence.deployment.resourceCount} 项云资源，应用健康尚待核验。`),
-          (evidence.deployment.resources || []).map((resource) => h('div', { className: 'aiwb2-note', key: resource.address }, resource.address + ' · ' + (resource.id || '—'))),
-          Object.entries(evidence.deployment.instructions || {}).map(([key, value]) => h('section', { key },
-            h('h4', null, { access_instructions: '访问应用', initialization_instructions: '初始化模型', operations_instructions: '运维与备份' }[key]),
-            h('p', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, value)))) : null,
-        h('div', { className: `aiwb2-statusline${plan?.current && quote?.complete && evidence.designCheck?.ok ? '' : ' warn'}` },
-          h('span', null, plan?.saved ? `部署计划：${plan.actions?.create || 0} 新建 / ${plan.actions?.change || 0} 变更 / ${plan.actions?.destroy || 0} 销毁` : '尚无保存的部署计划')),
-        evidence.designCheck
-          ? h('div', { className: evidence.designCheck.ok ? 'aiwb2-note' : 'aiwb2-warn' },
-              evidence.designCheck.ok ? '模板设计校验已通过。' : '模板设计校验未通过；请查看校验诊断。')
-          : null,
-        prechecks
-          ? h('div', { className: prechecks.allKnown && prechecks.allPass && prechecks.epsVerified ? 'aiwb2-note' : 'aiwb2-warn' },
-              `最近真实预检：${prechecks.epsDeclarationOnly ? 'EPS 仅记录为默认项目声明，未核验；' : ''}${prechecks.allKnown && prechecks.allPass ? (prechecks.epsVerified ? '检查项通过' : '其他检查项通过') : `未知 ${prechecks.unknownItems.length} 项 / 未通过 ${prechecks.failItems.length} 项`}${prechecks.checkedAt ? ` · ${prechecks.checkedAt}` : ''}`)
-          : h('div', { className: 'aiwb2-note' }, '尚无绑定此配置版本的真实预检记录。'),
-        quote
-          ? h('div', null,
-              h('div', { className: quote.complete ? 'aiwb2-note' : 'aiwb2-warn' },
-                `${quote.complete ? '月度报价' : '已计价小计'}：${quote.currency} ${Number(quote.totalMonthly).toFixed(2)}/${quote.period}`),
-              quote.items.map((item, i) => h('div', { className: 'aiwb2-stepitem', key: item.address + i },
-                h('span', null, item.address), h('span', null, item.monthly == null ? '未计价' : `${item.currency} ${item.monthly.toFixed(2)}/月`))),
-              quote.unpriced.map((item, i) => h('div', { className: 'aiwb2-warn', key: 'unpriced' + i }, `未计价：${item}`)))
-          : h('div', { className: 'aiwb2-note' }, '尚未生成报价。'),
-        (evidence.warnings || []).map((warning, i) => h('div', { className: 'aiwb2-warn', key: 'warning' + i }, warning)));
+      const labels = {
+        iam_project: '目标区域与项目', iam_auth_scope: '账号区域权限',
+        ecs_quota: '云服务器配额', vpc_quota: '网络资源配额',
+        vpc_quota_v3: '安全组规则配额', ims_image_quota: '系统镜像配额',
+        eip_bandwidth_limit: '弹性公网带宽', template_plan: '部署资源清单'
+      };
+      const vpcLabels = {
+        vpc: 'VPC', subnet: '子网', securityGroup: '安全组',
+        securityGroupRule: '安全组规则', publicIp: '公网 IP',
+        security_group_rule: '安全组规则', virsubnet: '子网'
+      };
+      const statusText = { pass: '满足', fail: '不满足', unknown: '待确认' };
+      const numberText = (value) => value == null ? '未知' : String(value);
+      const metricText = (label, quota, need, unit = '') => {
+        const limit = quota?.max ?? quota?.quota;
+        const suffix = unit ? ' ' + unit : '';
+        return `${label}：已用 ${numberText(quota?.used)} / 上限 ${numberText(limit)}${suffix}${need == null ? '' : `，本次需 ${need}${suffix}`}`;
+      };
+      const detailFor = (item) => {
+        const summary = item.summary || {};
+        if (item.item === 'ecs_quota') {
+          return [
+            metricText('实例', summary.instances, summary.need?.instances, '台'),
+            metricText('vCPU', summary.cores, summary.need?.cores, '核'),
+            metricText('内存', summary.ramMB, summary.need?.ramMB, 'MB')
+          ].join('；');
+        }
+        if (item.item === 'vpc_quota') {
+          return Object.entries(summary).map(([key, quota]) => metricText(vpcLabels[key] || key, quota, quota?.need, '个')).join('；');
+        }
+        if (item.item === 'vpc_quota_v3') {
+          return Object.entries(summary).map(([key, limit]) => `${vpcLabels[key] || key}上限 ${numberText(limit)}`).join('；');
+        }
+        if (item.item === 'iam_project') {
+          return item.status === 'pass' ? '已确认当前账号可访问目标区域项目。' : (item.reason || '目标区域项目暂未确认。');
+        }
+        if (item.item === 'iam_auth_scope') {
+          return item.status === 'pass' ? '当前账号具有目标区域访问权限。' : (item.reason || '账号区域权限暂未确认。');
+        }
+        if (item.item === 'template_plan') {
+          const resources = summary.resourceTypes || [];
+          return resources.length ? `已核对本次资源清单：${resources.join('、')}。` : '已核对本次部署资源清单。';
+        }
+        const entries = Object.entries(summary);
+        return entries.length
+          ? entries.map(([key, value]) => `${key}：${typeof value === 'object' ? JSON.stringify(value) : value}`).join('；')
+          : (item.reason || '云端已返回该项检查结果。');
+      };
+      const resultText = prechecks.allKnown && prechecks.allPass
+        ? '当前配置满足部署所需的资源配额要求。'
+        : prechecks.failItems?.length
+          ? '当前配置暂不满足资源配额要求，请按下方的处理建议调整后重新检查。'
+          : '部分配额暂无法确认，请按提示处理后重新检查。';
+      return h('section', { 'aria-label': '资源配额结果' },
+        h('div', { className: 'aiwb2-quota-summary' },
+          h('b', null, resultText),
+          h('span', { className: prechecks.allKnown && prechecks.allPass ? 'aiwb2-ok' : 'aiwb2-err' },
+            prechecks.checkedAt ? `检查时间 ${new Date(prechecks.checkedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}` : '刚刚完成')),
+        h('div', { className: 'aiwb2-quota-list' },
+          (prechecks.items || []).map((item, index) => h('div', { className: 'aiwb2-quota-item', key: item.item + index },
+            h('div', { className: 'aiwb2-quota-item-head' },
+              h('span', null, labels[item.item] || item.item),
+              h('span', { className: 'aiwb2-quota-status ' + (item.status || 'unknown') }, statusText[item.status] || '待确认')),
+            h('div', { className: 'aiwb2-quota-detail' }, detailFor(item)),
+            item.status !== 'pass' && (item.reason || item.advice)
+              ? h('div', { className: 'aiwb2-quota-advice' },
+                  item.reason || '该项暂未满足部署要求。',
+                  item.advice ? h('div', null, '处理建议：' + item.advice) : null)
+              : null))));
     }
 
     // Passwords typed on this page remain only in this module's memory, scoped to the deployment session.
@@ -1658,9 +1708,7 @@ function buildCSS() {
               h('button', { className: 'aiwb2-btn', disabled: busy, onClick: () => act('quote', {}) }, v.hostDeployment?.quote?.complete ? '重新获取真实报价' : '获取真实报价'),
               h('span', { className: `aiwb2-check-badge ${badge}`, title: summary.nextAction }, summary.status)),
             summary.status !== '通过' ? h('p', { className: 'aiwb2-hint' }, summary.nextAction) : null,
-            h('details', { className: 'aiwb2-check-details' }, h('summary', null, '查看检查证据与技术详情'),
-              h('p', null, '资源配置由 Terraform 模板变量、默认值与校验规则生成。资源配额检查读取当前目标配置；获取报价基于当前部署清单执行。企业项目、权限与归属等底层证据保留在技术详情中，不作为客户操作入口。'),
-              h(HostDeploymentEvidence, { evidence: v.hostDeployment })));
+            h(HostDeploymentEvidence, { evidence: v.hostDeployment }));
         })() : null,
         v.solution.published ? null : !val.ok ? h('div', { className: 'aiwb2-warn' }, (val.errors?.[0]?.advice || '通过真实配额预检后才能部署。')) : null,
         v.solution.published ? null : quote

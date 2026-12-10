@@ -168,10 +168,11 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
     reason: r?.error ? `${r.error.code}：${r.error.message}`.slice(0, 200) : '通道失败',
     evidence: { http_status: r?.status || null, request_id: reqId(r) || null }
   });
-  const fits = (need, { used, max }) => {
-    if (max == null) return null;
-    if (max === -1) return true;
-    return (used == null ? 0 : used) + need <= max;
+  const fits = (need, quota) => {
+    const limit = quota?.max ?? quota?.quota;
+    if (limit == null) return null;
+    if (limit === -1) return true;
+    return (quota?.used == null ? 0 : quota.used) + need <= limit;
   };
 
   /** v1 列表分页聚合（marker=最后一条 id；上限 50 页防失控）。 */

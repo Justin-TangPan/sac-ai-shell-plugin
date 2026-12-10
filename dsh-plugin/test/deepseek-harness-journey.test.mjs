@@ -95,7 +95,6 @@ test('DeepSeek Harness simulated journey: plan, quote, RFS deploy, access and cl
 
   engine.updateConfig({ sessionId: session.id, key: 'ecs_name', value: 'deepseek-harness-acceptance' });
   engine.updateConfig({ sessionId: session.id, key: 'ecs_flavor_id', value: 'x1.2u.4g' });
-  engine.updateConfig({ sessionId: session.id, key: 'ecs_password', value: 'Strong1Pass!' });
 
   const validation = engine.validate({ sessionId: session.id });
   assert.equal(validation.ok, true);
@@ -105,6 +104,15 @@ test('DeepSeek Harness simulated journey: plan, quote, RFS deploy, access and cl
   assert.equal(quote.ok, true);
   assert.equal(quote.payload.quoteId, session.activeQuoteId);
   assert.equal(quote.payload.view.quote.total, '188.88');
+  const quoted = engine.overview({ sessionId: session.id }).payload.view;
+  const configVersionBeforeSecret = quoted.conversation.configVersion;
+  const quoteIdBeforeSecret = quoted.quote.id;
+
+  engine.updateConfig({ sessionId: session.id, key: 'ecs_password', value: 'Strong1Pass!' });
+  const afterSecret = engine.overview({ sessionId: session.id }).payload.view;
+  assert.equal(afterSecret.conversation.configVersion, configVersionBeforeSecret);
+  assert.equal(afterSecret.quote.id, quoteIdBeforeSecret);
+  assert.equal(afterSecret.quote.status, 'valid');
 
   const fetchImpl = async () => new Response(templateBytes, { status: 200 });
   const bridge = outputBridge();

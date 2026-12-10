@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { buildPublishedPlanModel, formatPublishedOptionLabel, buildDeploymentCheckSummary } from '../published-plan-model.js';
 
-test('deployment check card: summarizes missing admin password before precheck', () => {
-  const result = buildDeploymentCheckSummary({ schema: { admin_password: { required: true, label: '实例登录密码' } }, config: { admin_password: '' } });
+test('deployment check card: deployment secrets do not block precheck or quote', () => {
+  const result = buildDeploymentCheckSummary({ schema: { admin_password: { type: 'secret', required: true, label: '实例登录密码' } }, config: { admin_password: '' } });
   assert.equal(result.status, '未开始');
-  assert.deepEqual(result.missing, ['实例登录密码']);
+  assert.deepEqual(result.missing, []);
   assert.equal(result.canContinue, false);
 });
 

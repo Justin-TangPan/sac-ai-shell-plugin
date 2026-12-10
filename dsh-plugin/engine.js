@@ -240,6 +240,10 @@ const secretFieldValue = (schema, key, value) => {
   return crypto.createHash('sha256').update(`${key}:${String(value)}`).digest('hex');
 };
 
+const resourceFingerprintOf = (sol, cfg) => Object.keys(sol.schema).sort()
+  .filter((k) => sol.schema[k]?.type !== 'secret')
+  .map((k) => `${k}=${cfg[k]}`).join('|');
+
 const fingerprintOf = (sol, cfg) => Object.keys(sol.schema).sort().map((k) => {
   const field = sol.schema[k];
   const value = field?.type === 'secret' ? secretFieldValue(sol.schema, k, cfg[k]) : cfg[k];
@@ -382,7 +386,7 @@ export function createEngine(options = {}) {
         const sol = c ? solOf(c) : null;
         if (sol?.schema) {
           q.config = sanitizePersistedConfig(sol.schema, q.config);
-          q.configFingerprint = fingerprintOf(sol, { ...(sol.defaults || {}), ...(q.config || {}) });
+          q.configFingerprint = resourceFingerprintOf(sol, { ...(sol.defaults || {}), ...(q.config || {}) });
         }
       }
       db.nextInstance = doc.nextInstance || db.instances.size + 1;
@@ -543,7 +547,7 @@ export function createEngine(options = {}) {
       }
     } else {
       for (const [k, f] of Object.entries(sol.schema)) {
-        if (!parameterValueAllowed(f, c.config[k])) {
+        if (f?.type !== 'secret' && !parameterValueAllowed(f, c.config[k])) {
           errors.push({ code: 'PARAM_OUT_OF_SCHEMA', message: `参数「${f.label}」的值 ${redactValue(sol.schema, k, c.config[k])} 不在固定模板允许范围内` });
         }
       }
@@ -888,13 +892,14 @@ export function createEngine(options = {}) {
         if (p) {
           if (value === undefined || value === null || String(value) === '') return fail('PARAM_REQUIRED', `参数「${p.label || p.name}」的值不能为空`);
           const from = c.params?.[key];
+          const secret = p.type === 'secret' || sol.schema[key]?.type === 'secret';
           if (from !== value) {
             c.params[key] = value;
-            c.configVersion = (c.configVersion || 1) + 1;
+            if (!secret) c.configVersion = (c.configVersion || 1) + 1;
             markUsed(c);
-            trace(c, `模板参数（${source === 'form' ? '表单' : '对话'}）：${p.label || key} → ${value}`, 'Terraform 变量');
+            trace(c, `模板参数（${source === 'form' ? '表单' : '对话'}）：${p.label || key} → ${redactValue(sol.schema, key, value)}`, 'Terraform 变量');
             const q = c.activeQuoteId ? db.quotes.get(c.activeQuoteId) : null;
-            if (q && q.status === 'valid') q.status = 'stale';
+            if (!secret && q && q.status === 'valid') q.status = 'stale';
           }
           const validation = runValidate(c);
           ev('config_update_result', { config_version: c.configVersion || 1, change_source: source === 'form' ? 'form' : 'AI', param_keys: [key], result: 'success' }, c);
@@ -909,19 +914,23 @@ export function createEngine(options = {}) {
         return fail('PARAM_OUT_OF_SCHEMA', `该参数不在固定模板允许范围内（${f ? f.type === 'secret' ? `${f.label || key} 需为 ${f.minLength}-${f.maxLength} 位可打印字符且不能包含控制字符` : f.type === 'text' ? `${f.label || key} 需填写符合格式要求的非敏感文本` : `${f.label} 可选：${f.options.join(' / ')}` : `未知参数 ${key}`}）。已有配置保持不变。`);
       }
       const from = c.config[key];
+      const secret = f?.type === 'secret';
       if (from !== value) {
         c.config[key] = value;
-        c.configVersion = (c.configVersion || 1) + 1;
+        if (!secret) c.configVersion = (c.configVersion || 1) + 1;
         markUsed(c);
         trace(c, `参数变更（${source === 'form' ? '表单' : '对话'}）：${f.label} → ${redactValue(sol.schema, key, value)}`, '双向同步');
-        // 参数变化 → 原报价立即失效（PRD §3.2）
+        // Only resource-visible parameters invalidate the quote. Deployment
+        // secrets are validated at submit time and do not alter the resource set.
         const q = c.activeQuoteId ? db.quotes.get(c.activeQuoteId) : null;
-        if (q && q.status === 'valid') { q.status = 'stale'; }
+        if (!secret && q && q.status === 'valid') { q.status = 'stale'; }
       }
       const validation = runValidate(c);
       if (from !== value) {
-        c.stage = c.stage === 'plan' ? 'select' : c.stage;
-        msg(c, `已更新${f.label}：<b>${redactValue(sol.schema, key, value)}</b>。${validation.ok ? '配额预检通过。' : '当前配额不足，请提交工单提升配额，原配置已保留。'}原报价已失效，请重新询价。`);
+        if (!secret) c.stage = c.stage === 'plan' ? 'select' : c.stage;
+        msg(c, secret
+          ? `已更新${f.label}。密码仅在最终部署时使用，不会影响资源配额或报价。`
+          : `已更新${f.label}：<b>${redactValue(sol.schema, key, value)}</b>。${validation.ok ? '资源参数校验通过。' : '当前配额或资源参数仍需处理，原配置已保留。'}原报价已失效，请重新询价。`);
       }
       touch(c); persistSoon();
       ev('config_update_result', { config_version: c.configVersion || 1, change_source: source === 'form' ? 'form' : 'AI', param_keys: [key], result: 'success' }, c);
@@ -935,7 +944,7 @@ export function createEngine(options = {}) {
       if (locked(c)) return fail('CONFIG_LOCKED', '当前方案已提交部署或部署成功，无需询价');
       const d = designOf(c);
       const sol = solOf(c);
-      const fp = d ? `design:${d.id}` : fingerprintOf(sol, c.config);
+      const fp = d ? `design:${d.id}` : resourceFingerprintOf(sol, c.config);
       const existing = validQuoteOf(c);
       if (existing && !!existing.real === isReal() && existing.configFingerprint === fp) {
         return { ok: true, payload: { view: viewOf(c), note: '已有有效报价（同配置），无需重复询价' } };
@@ -1057,7 +1066,7 @@ export function createEngine(options = {}) {
           if (!parameterValueAllowed(f, c.config[k])) return fail('PARAM_OUT_OF_SCHEMA', '模板参数校验未通过，无法部署', viewOf(c));
         }
         // 守卫：报价有效且与当前配置一致（PRD §3.2/§3.4）
-        if (!q || q.configFingerprint !== fingerprintOf(sol, c.config)) {
+        if (!q || q.configFingerprint !== resourceFingerprintOf(sol, c.config)) {
           return fail('QUOTE_STALE', '报价已失效或与当前配置不一致，请先重新询价', viewOf(c));
         }
       }
