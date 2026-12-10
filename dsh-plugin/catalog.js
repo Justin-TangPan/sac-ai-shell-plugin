@@ -155,9 +155,11 @@ const HERMES_LEGACY_LOGIN_SECTION_START = '### 登录方式';
 
 const HERMES_LEGACY_MARKERS = /keypair_name|key_pair|keypair|SSH 密钥|密钥对/;
 const LIGHT_REGION = 'cn-north-4';
+const REGION_ID = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
 const LIGHT_COMMON_VARIABLES = [
-  'ecs_name', 'ecs_flavor_id', 'ecs_password', 'system_disk_size', 'eip_size',
-  'charging_mode', 'charging_period'
+  'ecs_name', 'ecs_flavor_id', 'ecs_flavor', 'ecs_password', 'system_disk_size',
+  'eip_size', 'bandwidth_size', 'charging_mode', 'charging_unit', 'charging_period',
+  'vpc_name', 'secgroup_name', 'security_group_name'
 ];
 
 function replaceHermesText(text, pairs) {
@@ -287,6 +289,20 @@ function templateDefinitions(files) {
   return { variables, outputs: [...outputs] };
 }
 
+function templateRegion(files) {
+  const regions = new Set();
+  for (const [name, contents] of files) {
+    const provider = parseTerraformFile(name, contents).provider?.huaweicloud;
+    for (const block of (Array.isArray(provider) ? provider : [provider])) {
+      const raw = block?.region;
+      const region = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw[0] : null;
+      if (typeof region === 'string' && REGION_ID.test(region)) regions.add(region);
+    }
+  }
+  if (regions.size > 1) throw new Error('轻量注册模板声明了多个固定区域，请拆分方案资产。');
+  return [...regions][0] || LIGHT_REGION;
+}
+
 function preferredOutput(outputs) {
   if (!outputs.length) return 'none';
   const preferred = outputs.find((name) => /url|address|endpoint|domain|ip|entry|access/i.test(name));
@@ -299,12 +315,12 @@ function lightUserVariables(variables, epsVar) {
     if (variables.has(name)) selected.add(name);
   }
   for (const [name, variable] of variables) {
-    if (name !== epsVar && !own(variable, 'default')) selected.add(name);
+    if (name !== epsVar && (!own(variable, 'default') || variable.sensitive === true)) selected.add(name);
   }
   return [...selected];
 }
 
-function lightDefaults(name, prompt, output) {
+function lightDefaults(name, prompt, output, region) {
   const delivery = {
     nodeMapping: [],
     stateMapping: {},
@@ -321,7 +337,7 @@ function lightDefaults(name, prompt, output) {
       ? '部署完成后，请按 Terraform Outputs 与实例访问方式使用应用。'
       : `部署完成后，通过 Terraform Output「${output}」访问应用。`,
     prompt,
-    skill: `${name} 是固定 Terraform 方案。区域固定 ${LIGHT_REGION}；访问地址以 Terraform Outputs 为准。`,
+    skill: `${name} 是固定 Terraform 方案。区域固定 ${region}；访问地址以 Terraform Outputs 为准。`,
     epsVar: 'none',
     previewOnly: false,
     presetPrompts: [{
@@ -837,6 +853,7 @@ export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = nu
         bytes,
       );
       const { variables, outputs } = templateDefinitions(files);
+      const region = templateRegion(files);
       const epsVar = variables.has('enterprise_project_id') ? 'enterprise_project_id' : 'none';
       const output = preferredOutput(outputs);
       const version = nextSemver(existing?.activeVersion || existing?.draft?.version);
@@ -846,10 +863,10 @@ export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = nu
         id,
         version,
         name: solutionName,
-        ...lightDefaults(solutionName, solutionPrompt, output),
+        ...lightDefaults(solutionName, solutionPrompt, output, region),
         output,
         userVariables: lightUserVariables(variables, epsVar),
-        regions: [{ region: LIGHT_REGION, templateUrl: '', checksum: '' }],
+        regions: [{ region, templateUrl: '', checksum: '' }],
         displayOrder: maxDisplayOrder >= 9999 ? 0 : maxDisplayOrder + 1,
       };
       draft.epsVar = epsVar;
@@ -858,7 +875,7 @@ export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = nu
       const managed = await importManagedTemplate({ dir, name: solutionTemplateName, bytes });
       draft.templateUrl = managed.templateUrl;
       draft.checksum = managed.checksum;
-      draft.regions = [{ region: LIGHT_REGION, templateUrl: managed.templateUrl, checksum: managed.checksum }];
+      draft.regions = [{ region, templateUrl: managed.templateUrl, checksum: managed.checksum }];
       await catalog.save(draft);
       return catalog.publish(id, 'admin');
     }
