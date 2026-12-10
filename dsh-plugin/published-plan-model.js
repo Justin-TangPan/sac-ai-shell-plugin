@@ -9,6 +9,7 @@ const RESOURCE_META = {
 
 const FIELD_META = {
   ecs_flavor: ['云服务器规格', (value) => value ? `${value}（Flexus X）` : '未设置'],
+  ecs_flavor_id: ['云服务器规格', (value) => value ? `${value}（Flexus X）` : '未设置'],
   system_disk_size: ['系统盘容量', (value) => value == null || value === '' ? '未设置' : `${value} GB`],
   bandwidth_size: ['EIP 带宽上限', (value) => value == null || value === '' ? '未设置' : `${value} Mbit/s`],
   charging_mode: ['计费模式', (value) => ({ postPaid: '按需计费', prePaid: '包年包月' }[value] || String(value ?? '未设置'))],
@@ -31,7 +32,7 @@ export function formatPublishedOptionLabel(key, value, config = {}, defaults = {
     const unit = (key === 'charging_unit' ? raw : null) || config.charging_unit || defaults.charging_unit || 'month';
     return raw ? `${raw}${unit === 'year' ? ' 年' : ' 个月'}` : '未设置';
   }
-  if (key === 'ecs_flavor') return raw ? `${raw}（Flexus X）` : '未设置';
+  if (key === 'ecs_flavor' || key === 'ecs_flavor_id' || key === 'flavor_id') return raw ? `${raw}（Flexus X）` : '未设置';
   return raw;
 }
 
