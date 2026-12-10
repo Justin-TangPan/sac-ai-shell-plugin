@@ -297,7 +297,7 @@ export function createEngine(options = {}) {
     return opts.adapters || {};
   };
 
-  const db = { conversations: new Map(), quotes: new Map(), tasks: new Map(), instances: new Map(), designs: new Map(), nextInstance: 1, sessionSeq: 0 };
+  const db = { conversations: new Map(), quotes: new Map(), tasks: new Map(), instances: new Map(), removedInstanceIds: new Set(), designs: new Map(), nextInstance: 1, sessionSeq: 0 };
   const timers = new Map();      // taskId -> interval
   const armedFaults = new Map(); // conversationId -> 'timeout'|'vpc'|'name'
   const solutions = opts.solutions;
@@ -349,6 +349,7 @@ export function createEngine(options = {}) {
             deployedConfig: sanitizePersistedConfig(instanceSol?.schema || {}, instance.deployedConfig)
           };
         }),
+        removedInstanceIds: [...db.removedInstanceIds],
         designs: [...db.designs.values()],
         nextInstance: db.nextInstance, sessionSeq: db.sessionSeq
       };
@@ -371,6 +372,7 @@ export function createEngine(options = {}) {
       for (const q of doc.quotes || []) db.quotes.set(q.id, q);
       for (const t of doc.tasks || []) db.tasks.set(t.id, t);
       for (const i of doc.instances || []) db.instances.set(i.id, i);
+      for (const id of doc.removedInstanceIds || []) if (typeof id === 'string') db.removedInstanceIds.add(id);
       for (const c of db.conversations.values()) {
         const sol = solOf(c);
         c.config = sanitizePersistedConfig(sol.schema, c.config);
@@ -1197,6 +1199,25 @@ export function createEngine(options = {}) {
       };
     },
 
+    /** Clear only an already uninstalled local instance record. A durable
+     * tombstone prevents stale OBS recovery from restoring it after restart. */
+    removeInstance({ id, confirm } = {}) {
+      const instance = db.instances.get(id);
+      if (!instance) return fail('INSTANCE_NOT_FOUND', '方案实例不存在或已清除');
+      if (instance.state !== 'uninstalled') return fail('INSTANCE_NOT_UNINSTALLED', '仅已卸载实例可清除记录；请先完成并核验资源栈卸载。');
+      if (confirm !== true) return fail('CONFIRM_REQUIRED', '清除已卸载实例记录前须明确确认。');
+      db.instances.delete(id);
+      db.removedInstanceIds.add(id);
+      for (const conversation of db.conversations.values()) {
+        if (conversation.instanceId === id) {
+          conversation.instanceId = null;
+          touch(conversation);
+        }
+      }
+      persist();
+      return { ok: true, payload: { instanceId: id, removed: true } };
+    },
+
     uninstall({ id, agree, confirm } = {}) {
       const i = db.instances.get(id);
       if (!i) return fail('INSTANCE_NOT_FOUND', '方案实例不存在');
@@ -1347,7 +1368,7 @@ export function createEngine(options = {}) {
       let n = 0;
       for (const row of entries || []) {
         const id = String(row?.id);
-        if (!id) continue;
+        if (!id || db.removedInstanceIds.has(id)) continue;
         db.instances.set(id, {
           id,
           label: row.name ?? row.solutionName ?? `实例 ${id}`,

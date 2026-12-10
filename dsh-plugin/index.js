@@ -985,6 +985,7 @@ export function apply(ctx, config = {}) {
           case 'mine': await refreshInstanceStates(); r = engine.mine({ q: q('q'), status: q('status'), solutionType: q('type') }); break;
           case 'instance': await refreshInstanceStates([q('id')]); r = engine.instance({ id: q('id') }); break;
           case 'openops': r = engine.openOperation({ instanceId: q('id'), dshSessionId: q('dsh') }); break;
+          case 'removeinstance': r = engine.removeInstance({ id: q('id'), confirm: q('confirm') === 'true' }); break;
           case 'redeploy': {
             const previous = engine.releaseForInstance(q('id'));
             r = previous

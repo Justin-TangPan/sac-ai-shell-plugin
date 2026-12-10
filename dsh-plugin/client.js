@@ -487,6 +487,18 @@ function createMySolutionsPanel(React, h) {
       });
     }
 
+    async function runClearRecord(inst) {
+      if (str(inst.state) !== 'uninstalled') return;
+      const confirm = (typeof window !== 'undefined' && typeof window.confirm === 'function') ? window.confirm : null;
+      if (!confirm || !confirm('确认从方案实例中清除「' + (inst.name || inst.instanceId) + '」的已卸载记录？此操作不会再次操作云资源；历史执行证据仍保留。')) return;
+      const res = await safeCall(api, 'removeinstance', { id: inst.instanceId, confirm: true });
+      if (res.ok) {
+        setView(null);
+        setNotice({ ok: true, text: '已清除实例记录：' + (inst.name || inst.instanceId) });
+        setTick((t) => t + 1);
+      } else setNotice({ ok: false, text: errText(res, '清除实例记录失败') });
+    }
+
     const opBtn = (label, enabled, onClick, cls, title, key) =>
       H('button', {
         key: key,
@@ -511,7 +523,8 @@ function createMySolutionsPanel(React, h) {
         inst.accessUrl ? opBtn('访问应用', s === 'running', () => window.open(inst.accessUrl, '_blank', 'noreferrer'), '', null, 'access') : null,
         opBtn('再次部署', true, () => runRedeploy(inst), '', null, 'redeploy'),
         opBtn('卸载', s !== 'uninstalled', () => runUninstall(inst), 'danger',
-          '实例已卸载', 'uninstall'));
+          '实例已卸载', 'uninstall'),
+        s === 'uninstalled' ? opBtn('清除记录', true, () => runClearRecord(inst), 'danger', null, 'clear') : null);
     };
 
     const tableRow = (inst, i) =>
@@ -532,7 +545,7 @@ function createMySolutionsPanel(React, h) {
 
     /* 详情视图（MG-05）：点行或「详情」切换 */
     if (view) {
-      return H(InstanceDetail, { api: api, id: view.instanceId, instance: view, onBack: () => setView(null), onOpenDeliverySession });
+      return H(InstanceDetail, { api: api, id: view.instanceId, instance: view, onBack: () => setView(null), onClear: () => runClearRecord(view), onOpenDeliverySession });
     }
 
     return H('div', { className: 'aiwb2-ms' },
@@ -589,7 +602,7 @@ function createMySolutionsPanel(React, h) {
 
   /* ---- InstanceDetail：实例详情页（MG-05） ---- */
 
-  function InstanceDetail({ api, id, instance, onBack, onOpenDeliverySession }) {
+  function InstanceDetail({ api, id, instance, onBack, onClear, onOpenDeliverySession }) {
     const instId = id || (instance && instance.instanceId) || '';
     const [tab, setTab] = useState('overview');
     const [data, setData] = useState(instance || null);
@@ -677,7 +690,7 @@ function createMySolutionsPanel(React, h) {
 
     // AI 运维（主按钮）：api.call('openops', { id })
     async function openOps() {
-      if (opsBusy) return;
+      if (opsBusy || !['running', 'stopped'].includes(inst.state)) return;
       setOpsBusy(true);
       setOpsMsg(null);
       const res = await safeCall(api, 'openops', { id: instId });
@@ -742,8 +755,10 @@ function createMySolutionsPanel(React, h) {
       // 底部操作条：AI 运维（主按钮）+ 返回列表
       H('div', { className: 'aiwb2-ms-foot' },
         opsMsg ? H('span', { className: 'msg ' + (opsMsg.ok ? 'ok' : 'err') }, opsMsg.text) : null,
-        H('button', { type: 'button', className: 'aiwb2-ms-btn pri', disabled: opsBusy, onClick: openOps },
+        H('button', { type: 'button', className: 'aiwb2-ms-btn pri', disabled: opsBusy || !['running', 'stopped'].includes(inst.state), onClick: openOps },
           opsBusy ? '唤起中…' : 'AI 运维'),
+        inst.state === 'uninstalled' && typeof onClear === 'function'
+          ? H('button', { type: 'button', className: 'aiwb2-ms-btn danger', onClick: onClear }, '清除记录') : null,
         inst.deliverySessionId ? H('button', { type: 'button', className: 'aiwb2-ms-btn', onClick: () => onOpenDeliverySession?.(inst.deliverySessionId) }, '查看交付会话') : null,
         typeof onBack === 'function'
           ? H('button', { type: 'button', className: 'aiwb2-ms-btn', onClick: onBack }, '返回列表')
