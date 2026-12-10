@@ -91,3 +91,49 @@ test('precheck plan rejects tampered Terraform bytes and unknown resource famili
   await assert.rejects(() => deriveTerraformPrecheckPlan({ workspace: root, release }), /摘要校验失败/);
   await fs.rm(root, { recursive: true, force: true });
 });
+
+test('precheck plan supports Terraform JSON root modules and provider region', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'precheck-plan-json-'));
+  const source = JSON.stringify({
+    provider: { huaweicloud: { region: 'cn-north-4' } },
+    variable: {
+      vpc_name: { default: 'newapi-vpc' },
+      ecs_flavor: { default: 'x1.8u.16g' },
+      bandwidth_size: { default: 300 },
+      charging_mode: { default: 'postPaid' }
+    },
+    data: { huaweicloud_images_image: { Ubuntu: { name: 'Ubuntu 22.04 server 64bit' } } },
+    resource: {
+      huaweicloud_vpc: { vpc: { name: '${var.vpc_name}', cidr: '172.16.0.0/16' } },
+      huaweicloud_vpc_subnet: { subnet: { name: '${var.vpc_name}-subnet', cidr: '172.16.1.0/24' } },
+      huaweicloud_networking_secgroup: { secgroup: { name: 'newapi-sg' } },
+      huaweicloud_networking_secgroup_rule: {
+        allow_ping: { protocol: 'icmp' },
+        allow_http: { protocol: 'tcp', ports: 3000 },
+        allow_ssh: { protocol: 'tcp', ports: 22 }
+      },
+      huaweicloud_compute_instance: {
+        ecs: { name: 'newapi', flavor_id: '${var.ecs_flavor}', charging_mode: '${var.charging_mode}' }
+      },
+      huaweicloud_vpc_eip: {
+        eip: { charging_mode: 'postPaid', bandwidth: { size: '${var.bandwidth_size}', charge_mode: 'traffic' } }
+      }
+    }
+  });
+  const sum = digest(source);
+  await fs.writeFile(path.join(root, 'main.tf.json'), source);
+  await fs.writeFile(path.join(root, 'solution-manifest.json'), JSON.stringify({
+    solutionId: 'newapi', version: '1.0.0', checksum: sum, sessionId: 'c-newapi', configVersion: 1, templateFiles: ['main.tf.json']
+  }));
+  const result = await deriveTerraformPrecheckPlan({
+    workspace: root,
+    release: { id: 'newapi', version: '1.0.0', checksum: sum, epsVar: 'none' }
+  });
+  assert.equal(result.region, 'cn-north-4');
+  assert.deepEqual(result.unknown, []);
+  assert.equal(result.plan.ecs.flavorId, 'x1.8u.16g');
+  assert.equal(result.plan.securityGroup.ruleCount, 3);
+  assert.equal(result.plan.eip.bandwidthSize, 300);
+  assert.equal(result.plan.eip.chargeMode, 'traffic');
+  await fs.rm(root, { recursive: true, force: true });
+});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runRfsCleanup, runRfsDeployment } from '../rfs-deploy.js';
+import { readAllStackResources, runRfsCleanup, runRfsDeployment } from '../rfs-deploy.js';
 
 const noSleep = async () => {};
 
@@ -150,4 +150,17 @@ test('RFS deployment failure reads and saves resource-level cloud diagnostics', 
   };
   await assert.rejects(runRfsDeployment({engine,session:deploymentSession(),catalogDir:null,projectId:'project',bridge,sleepImpl:noSleep,fetchImpl:async()=>new Response('terraform {}')}),/DEPLOYMENT_FAILED/);
   assert.equal(saved.stackId,'failed-stack');assert.equal(saved.failures[0].code,'VPC.0115');assert.equal(saved.failures[0].resource,'huaweicloud_vpc.vpc');
+});
+
+test('RFS resource registration follows every pagination marker', async () => {
+  const pages = [
+    { stack_resources: [{ logical_resource_type: 'a', physical_resource_id: '1' }], page_info: { next_marker: 'next' } },
+    { stack_resources: [{ logical_resource_type: 'b', physical_resource_id: '2' }] }
+  ];
+  const bridge = {
+    listStackResources: async ({ marker }) => ({ ok: true, data: pages[marker ? 1 : 0] })
+  };
+  const result = await readAllStackResources({ bridge, stackId: 'stack', stackName: 'stack-name' });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.resources.map((row) => row.physical_resource_id), ['1', '2']);
 });

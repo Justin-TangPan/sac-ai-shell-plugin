@@ -407,13 +407,15 @@ export function createEngine(options = {}) {
   const instanceOf = (c) => (c.instanceId ? db.instances.get(c.instanceId) : null);
   const designOf = (c) => (c?.designId ? db.designs.get(c.designId) || null : null);
 
-  const instanceState = (i) => i.state === 'uninstalled' ? 'uninstalled' : ['stack_missing', 'query_failed'].includes(i.cloudCheck?.status) ? 'unknown' : i.state;
+  const instanceState = (i) => i.state === 'uninstalled' ? 'uninstalled' : i.cleanup?.status === 'running' ? 'deleting' : ['stack_missing', 'query_failed'].includes(i.cloudCheck?.status) ? 'unknown' : i.state;
   function statusOf(c) {
     if (c.rfsProgress?.status === 'running') return '部署中';
     if (c.rfsProgress?.status === 'failed') return '部署失败';
     if (!c.rfsProgress && c.rfsSubmission?.status === 'submitting') return '提交中';
     if (!c.rfsProgress && c.rfsSubmission?.status === 'rejected') return '提交未通过';
     const instance = instanceOf(c);
+    if (instance?.cleanup?.status === 'running') return '卸载中';
+    if (instance?.cleanup?.status === 'failed') return '卸载失败';
     if (instance?.simulated === false && instanceState(instance) === 'unknown') return '云端状态待核验';
     if (instance?.simulated === false) return instance.state === 'uninstalled' ? '已卸载' : '部署成功';
     const t = activeTaskOf(c);
@@ -485,6 +487,7 @@ export function createEngine(options = {}) {
       instance: inst ? {
         id: inst.id, label: inst.label, state: instanceState(inst), cloudCheck: inst.cloudCheck || null, health: inst.health ?? 'unknown', region: inst.region, spec: inst.spec,
         telemetry: inst.telemetry || null, stackId: inst.stackId || null, stackName: inst.stackName || null, source: inst.source || null,
+        cleanup: inst.cleanup || null,
         accessUrl: ['uninstalled', 'unknown'].includes(instanceState(inst)) ? null : inst.accessUrl,
         resources: inst.resources || [], createdAt: inst.createdAt
       } : null,
@@ -690,6 +693,24 @@ export function createEngine(options = {}) {
       const effectiveUrl = telemetry?.health?.checks?.application?.effectiveUrl;
       if (typeof effectiveUrl === 'string' && /^https?:\/\//.test(effectiveUrl)) i.accessUrl = effectiveUrl;
       i.updatedAt = nowIso();
+      persistSoon();
+      return true;
+    },
+
+    recordRfsCleanup({ instanceId, status, message } = {}) {
+      const instance = db.instances.get(instanceId);
+      if (!instance) return false;
+      const at = nowIso();
+      const previous = instance.cleanup || { startedAt: at, events: [] };
+      instance.cleanup = {
+        ...previous,
+        status,
+        updatedAt: at,
+        ...(status === 'succeeded' ? { finishedAt: at } : {}),
+        message: String(message || previous.message || ''),
+        events: [...(previous.events || []), { at, status, message: String(message || '') }].slice(-20)
+      };
+      instance.updatedAt = at;
       persistSoon();
       return true;
     },
@@ -1213,6 +1234,7 @@ export function createEngine(options = {}) {
             stackId: i.stackId, stackName: i.stackName, taskId: i.taskId, createdAt: i.createdAt,
             source: i.source || null, outputs: i.outputs || [],
             telemetry: i.telemetry || null,
+            cleanup: i.cleanup || null,
             enterpriseProjectId: i.enterpriseProjectId || null,
             iamProjectId: i.iamProjectId || null, accountId: i.accountId || null,
             ownership: (i.resources || []).map((r) => ({ ...r, ownership: 'owned' })),
@@ -1599,6 +1621,7 @@ export function createEngine(options = {}) {
     openOperation({ instanceId, dshSessionId }) {
       const instance = db.instances.get(instanceId);
       if (!instance || instance.state === 'uninstalled') return fail('INSTANCE_NOT_FOUND', '实例不存在或已卸载');
+      if (instance.cleanup?.status === 'running') return fail('CLEANUP_RUNNING', '实例正在卸载，请等待云端完成资源释放。');
       if (!dshSessionId || api.boundSession(dshSessionId)) return fail('SESSION_IN_USE', '请为运维创建独立会话');
       const source = getConv(instance.conversationId);
       const result = api.newSession({ solutionId: source?.solutionId ?? instance.solutionId ?? undefined, release: source?.release, dshSessionId });
