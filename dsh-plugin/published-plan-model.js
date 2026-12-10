@@ -37,6 +37,7 @@ export function formatPublishedOptionLabel(key, value, config = {}, defaults = {
 
 export function buildDeploymentCheckSummary({ schema = {}, config = {}, validation = null, evidence = null, epsAcknowledged = false, checking = false } = {}) {
   const missing = Object.entries(schema).filter(([key, field]) => field?.required === true
+    && field?.type !== 'secret'
     && (config[key] == null || String(config[key]).trim() === '')).map(([key, field]) => field?.label || (key === 'admin_password' ? '实例登录密码' : key));
   const checks = evidence?.prechecks || null;
   const quotaOnly = checks?.scope === 'quota';

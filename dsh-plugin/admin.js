@@ -3,6 +3,9 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createCatalog, defaultCatalogDir } from './catalog.js';
 import { runIsolatedDraftTest, verifyIsolatedTestAttestation } from './isolated-test.js';
+import { readExperience, saveExperience } from './experience-config.js';
+import path from 'node:path';
+import os from 'node:os';
 
 const port = Number(process.env.SAC_ADMIN_PORT || 6001);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('SAC_ADMIN_PORT 须为 0–65535 的整数。');
@@ -10,6 +13,7 @@ const workbenchWebOrigin = parseWorkbenchWebOrigin(process.env.SAC_WORKBENCH_WEB
 const adminUsername = process.env.SAC_ADMIN_USERNAME || 'admin';
 const adminPassword = process.env.SAC_ADMIN_PASSWORD || '1234';
 const adminPasswordDigest = createHash('sha256').update(`${adminUsername}:${adminPassword}`).digest();
+const experienceFile = process.env.SAC_EXPERIENCE_CONFIG || path.join(process.env.DSH_HOME || path.join(os.homedir(), '.aishell'), 'experience.json');
 const catalog = createCatalog({
   dir: process.env.SAC_CATALOG_DIR || defaultCatalogDir(),
   verifyTestAttestation: verifyIsolatedTestAttestation((draft) => catalog.validate(draft))
@@ -116,10 +120,15 @@ const server = createServer(async (request, response) => {
       const rows = await catalog.list();
       return json(200, { rows: rows.map(withEntryLinks) });
     }
+    if (request.method === 'GET' && request.url === '/api/experience') return json(200, readExperience(experienceFile));
     if (request.method !== 'POST' || !request.headers['content-type']?.startsWith('application/json')) {
       return json(404, { error: '操作不存在。' });
     }
     switch (request.url) {
+      case '/api/experience': {
+        const body = await jsonBody(request);
+        return json(200, saveExperience(experienceFile, body));
+      }
       case '/api/register': {
         const body = await jsonBody(request);
         const result = await catalog.registerLight({

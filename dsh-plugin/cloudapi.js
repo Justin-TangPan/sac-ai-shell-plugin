@@ -1,4 +1,5 @@
 // cloudapi.js — 华为云 API 集成层（SDK-HMAC-SHA256 签名 + 只读查询 + OBS 对象读写 + P3 真实预检）。
+import { intersectSaleableFlavors } from './saleable-flavors.js';
 // 凭据边界：AK/SK 经 getCredentials 注入，仅 Host 进程内存使用；不进入 Prompt/日志/业务文件（TF-01 红线）。
 // 返回契约：统一 {ok:true,...} / {ok:false,error:{code,message}}。
 // 预检三态：{ok:true,status:'pass'|'fail'|'unknown',item,api,evidence:{...},reason?}——unknown 必须阻断部署（红线）。
@@ -167,10 +168,11 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
     reason: r?.error ? `${r.error.code}：${r.error.message}`.slice(0, 200) : '通道失败',
     evidence: { http_status: r?.status || null, request_id: reqId(r) || null }
   });
-  const fits = (need, { used, max }) => {
-    if (max == null) return null;
-    if (max === -1) return true;
-    return (used == null ? 0 : used) + need <= max;
+  const fits = (need, quota) => {
+    const limit = quota?.max ?? quota?.quota;
+    if (limit == null) return null;
+    if (limit === -1) return true;
+    return (quota?.used == null ? 0 : quota.used) + need <= limit;
   };
 
   /** v1 列表分页聚合（marker=最后一条 id；上限 50 页防失控）。 */
@@ -449,6 +451,68 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
       } catch (e) {
         return { ok: false, error: { code: 'PARSE_ERROR', message: `带宽限制解析失败：${e?.message || e}` } };
       }
+    },
+
+    /** Only return template-compatible commercially offered flavors in the AZ
+     * selected by Terraform availability_zones.names[0]. The provider orders
+     * available AZ names alphanumerically. */
+    async listSaleableFlavors({ region: regionName, projectId: pid, billingMode = 'postPaid' } = {}) {
+      const rn = regionName || region;
+      const pj = pid || cachedProjectId;
+      if (!pj) return { ok: false, error: { code: 'PROJECT_REQUIRED', message: '缺少 projectId（先 discoverProject）' } };
+      if (!['postPaid', 'prePaid'].includes(billingMode)) return { ok: false, error: { code: 'BILLING_MODE_INVALID', message: '仅支持按需或包年包月计费' } };
+      const endpoint = `https://ecs.${rn}.myhuaweicloud.com`;
+      const azResponse = await call('GET', `${endpoint}/v1/${pj}/availability-zones`);
+      if (!azResponse.ok) return { ok: false, error: azResponse.error, status: azResponse.status };
+      let zones;
+      let zoneKinds = [];
+      let rawZoneCount = 0;
+      try {
+        const rows = JSON.parse(azResponse.text).availability_zones;
+        if (!Array.isArray(rows)) throw new Error('缺少 availability_zones');
+        rawZoneCount = rows.length;
+        zoneKinds = [...new Set(rows.map((x) => `${String(x?.type || 'unknown')}/${String(x?.mode || 'unknown')}`))].slice(0, 8);
+        // Some regions omit `mode` entirely. Keep central AZs with shared or
+        // unspecified mode, then verify the provider's first available AZ.
+        zones = rows.filter((x) => x?.availability_zone_id && x.type === 'Center' && (x.mode === 'shared' || x.mode == null)).map((x) => x.availability_zone_id);
+      } catch (error) { return { ok: false, error: { code: 'AZ_PARSE_ERROR', message: String(error.message).slice(0, 160) } }; }
+      if (!zones.length) return { ok: false, error: { code: 'AZ_UNVERIFIED', message: '未取得可核验的共享中心可用区', evidence: { rawZoneCount, zoneKinds } } };
+      if (zones.length > 12) return { ok: false, error: { code: 'AZ_LIMIT', message: '可用区过多，无法安全验证所有可用区' } };
+      const novaResponse = await call('GET', `${endpoint}/v2.1/${pj}/os-availability-zone`);
+      if (!novaResponse.ok) return { ok: false, error: novaResponse.error, status: novaResponse.status };
+      let targetAz;
+      try {
+        const rows = JSON.parse(novaResponse.text).availabilityZoneInfo;
+        if (!Array.isArray(rows)) throw new Error('缺少 availabilityZoneInfo');
+        targetAz = rows.filter((x) => x?.zoneState?.available === true && typeof x.zoneName === 'string')
+          .map((x) => x.zoneName).sort()[0];
+      } catch (error) { return { ok: false, error: { code: 'NOVA_AZ_PARSE_ERROR', message: String(error.message).slice(0, 160) } }; }
+      if (!targetAz || !zones.includes(targetAz)) return { ok: false, error: { code: 'TEMPLATE_AZ_UNVERIFIED', message: 'Terraform 首选可用区无法与 ECS 中心可用区核对。' } };
+      zones = [targetAz];
+      const azResults = [];
+      for (const az of zones) {
+        const rows = [];
+        let marker = '';
+        for (let page = 0; page < 20; page++) {
+          const query = new URLSearchParams({ availability_zone: az, limit: '1000' });
+          if (marker) query.set('marker', marker);
+          const response = await call('GET', `${endpoint}/v1/${pj}/cloudservers/flavors?${query}`);
+          if (!response.ok) return { ok: false, error: response.error, status: response.status, az };
+          let items;
+          try {
+            items = JSON.parse(response.text).flavors;
+            if (!Array.isArray(items)) throw new Error('缺少 flavors');
+          } catch (error) { return { ok: false, error: { code: 'FLAVOR_PARSE_ERROR', message: String(error.message).slice(0, 160) }, az }; }
+          rows.push(...items);
+          if (items.length < 1000) break;
+          marker = String(items.at(-1)?.id || '');
+          if (!marker || page === 19) return { ok: false, error: { code: 'FLAVOR_PAGE_LIMIT', message: '规格分页无法完整读取' }, az };
+        }
+        azResults.push(rows);
+      }
+      return { ok: true, region: rn, projectId: pj, billingMode, zones,
+        options: intersectSaleableFlavors(azResults, billingMode, zones), checkedAt: isoNow(),
+        evidence: { api: 'ECS List AZs + Nova List AZs + List Flavor Details and Extended Information', targetAz, azCount: zones.length } };
     },
 
     /** ECS 规格可售（ListFlavors 确认存在；ListFlavorSellPolicies 仅适用于竞价计费规格策略）。

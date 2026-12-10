@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -159,6 +160,22 @@ export function buildPreviewPresetOverrides() {
   ];
 }
 
+/** Copy the installed Standard composition into a named customer preset.
+ * Keep upstream tool and prompt entries intact; the installed bundle remains
+ * the source of truth when AI Shell upgrades. */
+export function buildDeploymentPresetBlock(profilePatch) {
+  const start = profilePatch.search(/^- id: preset-standard\s*$/m);
+  if (start < 0) throw new Error('AI Shell Standard 预设未找到，无法安全生成部署模式。');
+  const rest = profilePatch.slice(start);
+  const next = rest.slice(1).search(/^\- id: /m);
+  const block = next < 0 ? rest : rest.slice(0, next + 1);
+  if (!/^    id: standard\s*$/m.test(block) || !/^    plugins:\s*$/m.test(block)) {
+    throw new Error('AI Shell Standard 预设结构已变化，停止生成部署模式。');
+  }
+  return block.replace(/^- id: preset-standard\s*$/m, '- id: preset-deployment')
+    .replace(/^    id: standard\s*$/m, '    id: deployment\n    name: 部署模式\n    description: 解决方案配置、部署与运维');
+}
+
 async function main() {
   const install = resolveAiShellInstall();
   assertAiShellInstall(install);
@@ -189,6 +206,7 @@ async function main() {
   const profileDir = path.join(stateDir, 'profiles', values.profile);
   const entryWorkspacePath = path.join(stateDir, 'workspaces', 'solutions');
   const catalogDir = values['catalog-dir'] ? path.resolve(values['catalog-dir']) : path.join(stateDir, 'catalog');
+  const experienceFile = path.join(stateDir, 'experience.json');
 
   const { executable, cli, preinstall } = install;
   const env = {
@@ -210,6 +228,7 @@ async function main() {
     id: 'ai-deploy-workbench', name: packageName,
     config: {
       catalogDir,
+      experienceFile,
       dataFile: path.join(stateDir, 'state.json'),
       eventsFile: path.join(stateDir, 'events.json'),
       entryWorkspacePath,
@@ -225,13 +244,26 @@ async function main() {
       proxyAuth: true
     }
   });
+  // Preserve AI Shell's stable trial alias while choosing a quieter default
+  // for newly created sessions. Existing sessions retain their own selection.
+  overlayEntries.push({
+    id: 'agent-default-model',
+    config: { provider: 'aishell', model: 'trial', reasoningEffort: 'low' }
+  });
   if (values['preview-draft-id']) overlayEntries.push(...buildPreviewPresetOverrides());
-  await writeFile(overlay, JSON.stringify(overlayEntries, null, 2) + '\n');
+  const installedPatch = await readFile(path.join(profileDir, 'cordis.patch.yml'), 'utf8');
+  const deploymentPreset = buildDeploymentPresetBlock(installedPatch);
+  overlayEntries.push({ id: 'agent-preset-registry', config: { default: 'deployment', selectedDefault: 'deployment' } });
+  const profileRequire = createRequire(path.join(profileDir, 'package.json'));
+  const yaml = profileRequire('yaml');
+  const insertedPreset = '- insert:\n' + deploymentPreset.trimEnd().split(/\r?\n/).map((line) => '  ' + line).join('\n') + '\n';
+  await writeFile(overlay, yaml.stringify(overlayEntries) + insertedPreset);
   const args = buildHostArgs({ cli, profile: values.profile, overlay, port: values.port, noOpen: values['no-open'] });
   const adminEnv = {
     ...env,
     SAC_ADMIN_PORT: values['admin-port'],
     SAC_CATALOG_DIR: catalogDir,
+    SAC_EXPERIENCE_CONFIG: experienceFile,
     SAC_WORKBENCH_WEB_URL: `http://127.0.0.1:${values.port}`
   };
   const stopAdmin = startSupervisedChild({ label: 'sac-admin' }, () => spawn(process.execPath, [path.join(pluginDir, 'admin.js')], {
