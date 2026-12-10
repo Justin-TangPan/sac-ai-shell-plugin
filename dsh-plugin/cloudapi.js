@@ -607,6 +607,29 @@ export function createCloudApi({ getCredentials, region = 'cn-north-4', projectI
       }
     },
 
+    async ecsMetricData({
+      region: regionName, projectId: pid, instanceId, metricName,
+      period = 300, from = Date.now() - 60 * 60 * 1000, to = Date.now()
+    } = {}) {
+      const rn = regionName || region;
+      const pj = pid || cachedProjectId;
+      if (!pj) return { ok: false, error: { code: 'PROJECT_REQUIRED', message: '缺少 projectId（先 discoverProject）' } };
+      if (!instanceId || !metricName) return { ok: false, error: { code: 'PARAM_REQUIRED', message: '缺少实例 ID 或指标名称' } };
+      const query = new URLSearchParams({
+        namespace: 'SYS.ECS',
+        metric_name: metricName,
+        'dim.0': `instance_id,${instanceId}`,
+        period: String(period),
+        filter: 'average',
+        from: String(from),
+        to: String(to)
+      });
+      const r = await call('GET', `https://ces.${rn}.myhuaweicloud.com/V1.0/${pj}/metric-data?${query}`);
+      if (!r.ok) return r;
+      try { return { ok: true, data: JSON.parse(r.text) }; }
+      catch (error) { return { ok: false, error: { code: 'PARSE_ERROR', message: `CES 指标解析失败：${error?.message || error}` } }; }
+    },
+
     /** P3 聚合预检：一次跑全量检查项，返回 {items, allKnown, allPass}。
      * plan 形状（调用方从发布资产与模板默认值组装，未提供的项按 unknown 处理，不猜）：
      * {

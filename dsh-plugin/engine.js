@@ -484,6 +484,7 @@ export function createEngine(options = {}) {
       } : null),
       instance: inst ? {
         id: inst.id, label: inst.label, state: instanceState(inst), cloudCheck: inst.cloudCheck || null, health: inst.health ?? 'unknown', region: inst.region, spec: inst.spec,
+        telemetry: inst.telemetry || null, stackId: inst.stackId || null, stackName: inst.stackName || null, source: inst.source || null,
         accessUrl: ['uninstalled', 'unknown'].includes(instanceState(inst)) ? null : inst.accessUrl,
         resources: inst.resources || [], createdAt: inst.createdAt
       } : null,
@@ -679,6 +680,18 @@ export function createEngine(options = {}) {
       const i = db.instances.get(instanceId);
       if (!i || i.simulated !== false || i.state === 'uninstalled') return false;
       i.cloudCheck = evidence; persistSoon(); return true;
+    },
+
+    recordInstanceTelemetry({ instanceId, telemetry } = {}) {
+      const i = db.instances.get(instanceId);
+      if (!i || i.simulated !== false || i.state === 'uninstalled') return false;
+      i.telemetry = telemetry || null;
+      if (['pass', 'fail', 'unknown'].includes(telemetry?.health?.status)) i.health = telemetry.health.status;
+      const effectiveUrl = telemetry?.health?.checks?.application?.effectiveUrl;
+      if (typeof effectiveUrl === 'string' && /^https?:\/\//.test(effectiveUrl)) i.accessUrl = effectiveUrl;
+      i.updatedAt = nowIso();
+      persistSoon();
+      return true;
     },
 
     recordRfsSubmission({ sessionId, error = null } = {}) {
@@ -1182,7 +1195,7 @@ export function createEngine(options = {}) {
 
     instances() {
       const rows = [...db.instances.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map((i) => ({ id: i.id, label: i.label, state: instanceState(i), cloudCheck: i.cloudCheck || null, region: i.region, spec: i.spec, createdAt: i.createdAt, simulated: i.simulated !== false }));
+        .map((i) => ({ id: i.id, label: i.label, state: instanceState(i), cloudCheck: i.cloudCheck || null, health: i.health ?? 'unknown', region: i.region, spec: i.spec, createdAt: i.createdAt, simulated: i.simulated !== false }));
       return { ok: true, payload: { instances: rows } };
     },
 
@@ -1199,6 +1212,7 @@ export function createEngine(options = {}) {
             deployments: i.deployments || [], operations: i.operations || [],
             stackId: i.stackId, stackName: i.stackName, taskId: i.taskId, createdAt: i.createdAt,
             source: i.source || null, outputs: i.outputs || [],
+            telemetry: i.telemetry || null,
             enterpriseProjectId: i.enterpriseProjectId || null,
             iamProjectId: i.iamProjectId || null, accountId: i.accountId || null,
             ownership: (i.resources || []).map((r) => ({ ...r, ownership: 'owned' })),
@@ -1268,7 +1282,8 @@ export function createEngine(options = {}) {
             outputs: inst.outputs || [],
             operations: inst.operations || [],
             deployments: inst.deployments || [],
-            monitorAvailable: false,
+            monitorAvailable: !!inst.telemetry?.monitoring,
+            telemetry: inst.telemetry || null,
             view: viewOf(c)
           }
         };
