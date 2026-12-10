@@ -30,6 +30,7 @@ import { createRfsDeploymentChannel } from './rfs-channel.js';
 import { runRfsCleanup, runRfsDeployment } from './rfs-deploy.js';
 import { readExperience } from './experience-config.js';
 import { lookupTemplateTariffs } from './quote-tariffs.js';
+import { probeApplicationEndpoint, summarizeCesMetric } from './instance-diagnostics.js';
 
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url));
 const hostProfileDir = process.env.SAC_DSH_PROFILE_DIR
@@ -476,6 +477,7 @@ export function apply(ctx, config = {}) {
   };
 
   const instanceReads = new Map();
+  const instanceTelemetryReads = new Map();
   const refreshInstanceStates = async (ids) => {
     const rows = ids || (engine.mine({}).payload?.instances || []).filter(i => i.simulated === false && i.state !== 'uninstalled').map(i => i.instanceId);
     await Promise.all(rows.map(async id => {
@@ -493,6 +495,137 @@ export function apply(ctx, config = {}) {
         engine.recordInstanceCloudCheck({instanceId:id,evidence});
       })(); instanceReads.set(id,query);try {await query;}finally{instanceReads.delete(id);}
     }));
+  };
+  const collectInstanceTelemetry = async (instanceId, { force = false } = {}) => {
+    if (!instanceId) return null;
+    if (instanceTelemetryReads.has(instanceId)) return instanceTelemetryReads.get(instanceId);
+    const instanceResult = engine.instance({ id: instanceId });
+    const instance = instanceResult.payload?.instance;
+    if (!instanceResult.ok || instance.simulated !== false || instance.state === 'uninstalled') return null;
+    if (!force && instance.telemetry?.checkedAt && Date.now() - Date.parse(instance.telemetry.checkedAt) < 30000) {
+      return instance.telemetry;
+    }
+    const read = (async () => {
+      const checkedAt = new Date().toISOString();
+      const region = instance.region || 'cn-north-4';
+      const sources = [];
+      const issues = [];
+      let ecs = { status: 'unknown', reason: '未找到 ECS 资源。' };
+      let metrics = { cpu: null, memory: null };
+      let rfs = { status: 'unknown', events: [], resources: [], reason: '未读取 RFS 事件。' };
+      let stack = { status: 'unknown', reason: '未读取 RFS 资源栈状态。' };
+      try {
+        const authPromise = nativeReadTool('aishell__auth', {});
+        const nativeCloud = createCloudApi({
+          getCredentials: resolveHuaweiCreds,
+          region,
+          nativeProjects: async () => (await authPromise).projects,
+          nativeDomainId: async () => (await authPromise).domainId || null,
+          nativeRequest: ({ method, url, headers }) => nativeReadTool('aishell__openapi_request', { method, url, headers })
+        });
+        const project = await nativeCloud.discoverProject(region);
+        if (!project.ok) throw new Error(project.error?.message || '项目查询失败');
+        const ecsResource = (instance.resources || []).find((resource) => resource.type === 'huaweicloud_compute_instance');
+        const ecsName = instance.deployedConfig?.ecs_name || null;
+        const servers = ecsName ? await nativeCloud.listServersByName({ region, projectId: project.projectId, name: ecsName }) : null;
+        const server = servers?.ok
+          ? (servers.servers || []).find((row) => row.id === ecsResource?.id) || (servers.servers || [])[0]
+          : null;
+        ecs = server
+          ? { status: server.status, name: server.name, id: server.id, reason: `ECS 当前状态 ${server.status}` }
+          : { status: 'unknown', reason: servers?.error?.message || 'ECS 清单中未找到对应实例。' };
+        if (server?.status === 'ACTIVE') sources.push('ECS');
+        if (server?.id) {
+          const [cpuRaw, memoryRaw] = await Promise.all([
+            nativeCloud.ecsMetricData({ region, projectId: project.projectId, instanceId: server.id, metricName: 'cpu_util' }),
+            nativeCloud.ecsMetricData({ region, projectId: project.projectId, instanceId: server.id, metricName: 'memory_util' })
+          ]);
+          metrics = {
+            cpu: summarizeCesMetric(cpuRaw, 'cpu_util'),
+            memory: summarizeCesMetric(memoryRaw, 'memory_util')
+          };
+          if (metrics.cpu.status === 'pass' || metrics.memory.status === 'pass') sources.push('CES');
+        }
+        if (instance.stackName) {
+          const bridge = createRfsBridge({
+            endpoint: 'https://aos.' + region + '.myhuaweicloud.com',
+            projectId: project.projectId,
+            getCredentials: resolveHuaweiCreds
+          });
+          const [diagnostics, stackState] = await Promise.all([
+            readRfsDiagnostics({
+              bridge, stackId: instance.stackId, stackName: instance.stackName,
+              deploymentId: instance.taskId, secrets: []
+            }),
+            readInstanceStackState({ bridge, stackId: instance.stackId, stackName: instance.stackName })
+          ]);
+          stack = stackState;
+          rfs = {
+            status: diagnostics.status,
+            events: (diagnostics.events || []).slice(-50).map((event) => ({ ...event, source: 'RFS' })),
+            resources: diagnostics.resources || [],
+            errors: diagnostics.errors || [],
+            reason: diagnostics.errors?.[0] || 'RFS 事件读取完成。'
+          };
+          sources.push('RFS');
+        }
+      } catch (error) {
+        issues.push(String(error?.message || error));
+      }
+      const probe = await probeApplicationEndpoint(instance.accessUrl);
+      if (probe.reachable) sources.push('HTTP');
+      if (ecs.status !== 'ACTIVE') issues.push(ecs.reason || 'ECS 状态未确认。');
+      if (stack.status !== 'verified' || stack.stackStatus !== 'DEPLOYMENT_COMPLETE') {
+        issues.push(stack.reason || 'RFS 资源栈状态未确认。');
+      }
+      if (probe.status !== 'pass') issues.push(probe.reason);
+      const healthStatus = issues.some((issue) => /HTTP 5\d\d|不可访问|非 ACTIVE|未找到 ECS|状态 ERROR|状态 SHUTOFF/i.test(String(issue)))
+        ? 'fail'
+        : ecs.status === 'ACTIVE' && stack.stackStatus === 'DEPLOYMENT_COMPLETE' && probe.status === 'pass' ? 'pass' : 'unknown';
+      const telemetry = {
+        checkedAt,
+        sources: [...new Set(sources)],
+        health: {
+          status: healthStatus,
+          checkedAt,
+          checks: {
+            rfs: {
+              status: stack.status === 'verified' && stack.stackStatus === 'DEPLOYMENT_COMPLETE' ? 'pass' : 'unknown',
+              reason: stack.reason || rfs.reason
+            },
+            ecs,
+            application: probe
+          },
+          issues
+        },
+        monitoring: {
+          source: sources.includes('CES') ? 'Huawei Cloud CES' : null,
+          cpu: metrics.cpu,
+          memory: metrics.memory
+        },
+        logs: {
+          source: rfs.events.length ? 'RFS 资源栈事件' : null,
+          items: rfs.events,
+          note: '当前接入部署、资源栈和 HTTP 可访问性；应用内部文件日志尚未接入 LTS/AOM。'
+        }
+      };
+      engine.recordInstanceTelemetry({ instanceId, telemetry });
+      return telemetry;
+    })();
+    instanceTelemetryReads.set(instanceId, read);
+    try { return await read; } finally { instanceTelemetryReads.delete(instanceId); }
+  };
+  const liveOps = async ({ sessionId, force = false } = {}) => {
+    const result = engine.ops({ sessionId });
+    if (!result.ok || !result.payload?.instanceId) return result;
+    const telemetry = await collectInstanceTelemetry(result.payload.instanceId, { force }).catch(() => null);
+    const nextView = telemetry ? engine.overview({ sessionId }).payload?.view : null;
+    return telemetry
+      ? { ...result, payload: { ...result.payload, telemetry, monitorAvailable: !!telemetry.monitoring?.source,
+          metrics: telemetry.monitoring, logs: telemetry.logs?.items || [], health: telemetry.health,
+          accessUrl: nextView?.instance?.accessUrl || result.payload.accessUrl,
+          view: nextView } }
+      : result;
   };
   const diagnosticReads = new Map();
   const refreshRfsDiagnostics = async (session) => {
@@ -652,7 +785,7 @@ export function apply(ctx, config = {}) {
         case 'rename_session': return wrap(engine.renameSession(args));
         case 'archive_session': return wrap(engine.archiveSession(args));
         case 'delete_session': return wrap(engine.deleteSession(args));
-        case 'ops': return wrap(engine.ops(args));
+        case 'ops': return wrap(await liveOps({ sessionId: args.sessionId }));
         default:
           return { ok: false, error: { code: 'BAD_ACTION', message: `未知 action：${args.action}` }, summary: `未知 action：${args.action}` };
       }
@@ -979,7 +1112,7 @@ export function apply(ctx, config = {}) {
           }
           case 'retry': r = engine.retry({ sessionId: q('sid'), repairKey: q('key') }); break;
           case 'decline': r = engine.declineRepair({ sessionId: q('sid'), repairKey: q('key') }); break;
-          case 'ops': r = engine.ops({ sessionId: q('sid') }); break;
+          case 'ops': r = await liveOps({ sessionId: q('sid'), force: q('refresh') === 'true' }); break;
           case 'dshsessions': r = engine.dshSessions({ sessionId: q('sid') }); break;
           case 'newsession': r = engine.newSession({ solutionId: q('solution_id') || undefined }); break;
           case 'mine': await refreshInstanceStates(); r = engine.mine({ q: q('q'), status: q('status'), solutionType: q('type') }); break;

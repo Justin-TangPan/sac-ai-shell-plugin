@@ -293,7 +293,14 @@ function buildCSS() {
       if (v?.solution?.published !== true) return null;
       const cap = v?.solution?.delivery?.capability;
       const on = (key) => !!(cap && typeof cap === 'object' && cap[key] === true);
-      return { monitor: on('monitor'), logs: on('logs'), resize: on('resize'), uninstall: on('uninstall') };
+      const inst = v?.instance;
+      const hasEcs = (inst?.resources || []).some((resource) => resource.type === 'huaweicloud_compute_instance');
+      return {
+        monitor: on('monitor') || !!(hasEcs && inst?.accessUrl),
+        logs: on('logs') || !!inst?.stackName,
+        resize: on('resize'),
+        uninstall: on('uninstall')
+      };
     }
     function capabilityNotes(cap) {
       if (!cap) return null;
@@ -909,6 +916,24 @@ function buildCSS() {
           h('text', { x: 56, y: 10, fontSize: 9, fill: '#696f7b' }, '内存')));
     }
 
+    function MetricSparkline({ points }) {
+      const W = 300;
+      const H = 56;
+      const values = points.map((point) => Number(point.value)).filter(Number.isFinite).slice(-24);
+      if (!values.length) return null;
+      const min = Math.min(...values);
+      const max = Math.max(...values);
+      const span = max - min || 1;
+      const path = values.map((value, index) => {
+        const x = values.length === 1 ? W / 2 : index / (values.length - 1) * W;
+        const y = H - 5 - (value - min) / span * (H - 10);
+        return `${index ? 'L' : 'M'}${x},${y}`;
+      }).join(' ');
+      return h('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', height: H, role: 'img', 'aria-label': '近一小时指标趋势' },
+        h('line', { x1: 0, y1: H - 4, x2: W, y2: H - 4, stroke: '#eceef2', strokeWidth: 1 }),
+        h('path', { d: path, stroke: '#537cf4', strokeWidth: 1.8, fill: 'none' }));
+    }
+
     // —— 运维操作卡片组（原型实例管理卡片网格） ——
     function OpsCards({ act, busy, inst, openResize, openUninstall, setTick, cap }) {
       const gate = (key) => !!(cap && !cap[key]);
@@ -919,9 +944,9 @@ function buildCSS() {
           gateNote ? h('div', { className: 'aiwb2-note', style: { margin: '0 0 8px', color: '#9e5a10' } }, gateNote) : null,
           h('button', { className: btn === 'danger' ? 'aiwb2-btn danger' : 'aiwb2-btn', disabled: disabled || !!gateNote, onClick: gateNote ? undefined : onClick }, title === 'AI 健康检查' ? '立即检查' : title === '资源扩容' ? '升配' : '执行'));
       return h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, margin: '10px 0' } },
-        card('AI 健康检查', '检查资源与应用运行状态', null, false, () => setTick?.((t) => t + 1), gate('monitor') ? '该方案未接入监控' : null),
+        card('AI 健康检查', '检查资源与应用运行状态', null, false, () => act('ops', { refresh: true }).then(() => setTick?.((t) => t + 1)), gate('monitor') ? '缺少 ECS 或应用访问地址' : null),
         card('资源扩容', '仅支持升配（确认新增费用）', null, inst.state !== 'running', openResize, gate('resize') ? '未接入升配' : null),
-        card('运行日志', '聚合应用与部署日志', null, false, () => setTick?.((t) => t + 1), gate('logs') ? '未接入日志' : null),
+        card('运行日志', '聚合部署、资源事件与诊断', null, false, () => act('ops', { refresh: true }).then(() => setTick?.((t) => t + 1)), gate('logs') ? '尚无 RFS 资源栈日志' : null),
         card('方案卸载', '确认释放范围与数据影响', 'danger', inst.state !== 'running', openUninstall, gate('uninstall') ? '未接入卸载' : null));
     }
 
@@ -934,26 +959,48 @@ function buildCSS() {
         if (!inst) return;
         let alive = true;
         api.call('ops', { sid: v.conversation.id })
-          .then((r) => { if (alive && r?.ok && r.metrics) setMetrics({ metrics: r.metrics, logs: r.logs }); })
+          .then((r) => { if (alive && r?.ok) setMetrics(r.telemetry || inst.telemetry || null); })
           .catch(() => {});
         return () => { alive = false; };
       }, [v.conversation.id, v.task?.status, tick, !!inst]);
       if (!inst) return h('div', { className: 'aiwb2-callout' }, '暂无运行中实例（运维阶段需先完成部署）。');
+      const monitoring = metrics?.monitoring || inst.telemetry?.monitoring || null;
+      const health = metrics?.health || inst.telemetry?.health || null;
+      const logs = metrics?.logs || inst.telemetry?.logs || null;
+      const metricCard = (label, metric) => h('div', { className: 'aiwb2-card', style: { minWidth: 0 } },
+        h('div', { style: { fontSize: 11, color: '#69707a' } }, label),
+        h('div', { style: { fontSize: 24, fontWeight: 700, margin: '4px 0' } }, metric?.latest == null ? '待确认' : `${metric.latest}${metric.unit || ''}`),
+        metric?.points?.length ? h(MetricSparkline, { points: metric.points }) : h('div', { className: 'aiwb2-note' }, metric?.reason || 'CES 暂未返回指标'),
+        metric?.average == null ? null : h('div', { className: 'aiwb2-note' }, `近 1 小时均值 ${metric.average}${metric.unit || ''}`));
       const monitorBlock = cap && !cap.monitor
-        ? h('div', { className: 'aiwb2-warn' }, '该方案未接入监控：统一监控与 AI 健康检查不可用。')
+        ? h('div', { className: 'aiwb2-warn' }, '缺少 ECS 或应用访问地址，暂无法执行健康检查。')
         : h(React.Fragment, null,
-            // 中部：关键监控指标（原型三指标卡）
-            h('div', { className: 'aiwb2-callout' }, '真实监控尚未接入。当前只展示 RFS 资源栈、访问入口和实例管理能力，不显示模拟 CPU/内存。'),
+            h('div', { className: 'aiwb2-statusline ' + (health?.status === 'pass' ? '' : 'warn') },
+              h('b', null, health?.status === 'pass' ? '健康检查通过' : health?.status === 'fail' ? '健康检查未通过' : '健康状态待确认'),
+              h('span', { style: { marginLeft: 'auto', fontSize: 11 } }, health?.checkedAt ? new Date(health.checkedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '尚未检查')),
+            health?.checks ? h('div', { className: 'aiwb2-card' },
+              h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 8 } }, '检查结果'),
+              h('div', { className: 'aiwb2-line' }, 'RFS 资源栈：', health.checks.rfs?.reason || '待确认'),
+              h('div', { className: 'aiwb2-line' }, 'ECS：', health.checks.ecs?.reason || '待确认'),
+              h('div', { className: 'aiwb2-line' }, '应用入口：', health.checks.application?.reason || '待确认'),
+              (health.issues || []).length ? h('div', { className: 'aiwb2-warn' }, health.issues.join('；')) : null) : null,
+            h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, margin: '10px 0' } },
+              metricCard('CPU 使用率', monitoring?.cpu),
+              metricCard('内存使用率', monitoring?.memory)),
             h('div', { className: 'aiwb2-card' },
               h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 6 } }, '应用访问'),
               inst.accessUrl
                 ? h('div', { className: 'aiwb2-line' }, h('span', { className: 'aiwb2-code', style: { fontSize: 13, padding: '8px 12px' } }, inst.accessUrl))
                 : h('div', { className: 'aiwb2-note' }, '无访问地址')));
       const logsBlock = cap && !cap.logs
-        ? h('div', { className: 'aiwb2-warn' }, '未接入日志：该方案暂不提供运行日志查询。')
-        : (metrics ? h('details', { className: 'aiwb2-card' },
-            h('summary', { style: { fontWeight: 700, fontSize: 13, cursor: 'pointer' } }, cap ? '运行日志' : '运行日志（模拟）'),
-            metrics.logs.map((l, i) => h('div', { key: i, className: 'aiwb2-line', style: { fontSize: 12 } }, h('span', { className: 'aiwb2-code' }, l.message)))) : null);
+        ? h('div', { className: 'aiwb2-warn' }, '尚无 RFS 资源栈日志。')
+        : h('details', { className: 'aiwb2-card' },
+            h('summary', { style: { fontWeight: 700, fontSize: 13, cursor: 'pointer' } }, `运行日志与事件（${logs?.items?.length || 0}）`),
+            h('div', { className: 'aiwb2-note' }, logs?.note || '当前接入 RFS 资源栈事件。'),
+            (logs?.items || []).slice(-30).map((l, i) => h('div', { key: i, className: 'aiwb2-line', style: { fontSize: 12 } },
+              h('span', { className: 'aiwb2-code' }, l.source || 'RFS'), ' ',
+              l.at ? new Date(l.at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + ' ' : '',
+              l.message || l.type || '')));
       return h('div', null,
         h('div', { className: 'aiwb2-statusline' },
           h('span', { className: inst.state === 'running' ? 'aiwb2-ok' : 'aiwb2-err' }, inst.state === 'running' ? '●' : '○'),
@@ -968,9 +1015,9 @@ function buildCSS() {
         // 实例管理卡片组（原型布局）
         h(OpsCards, { act, busy, inst, openResize, openUninstall, setTick, cap }),
         logsBlock,
-        inst.health === 'fail'
+        health?.status === 'fail'
           ? h('div', { className: 'aiwb2-warn' }, '应用异常：健康检查未通过。请通过「查看故障」进入诊断，未确认修复前不得宣称应用已就绪。')
-          : inst.health !== 'pass'
+          : health?.status !== 'pass'
             ? h('div', { className: 'aiwb2-statusline warn' }, '应用健康待核验：仅资源创建成功，不代表应用已就绪。')
             : null,
         h('details', { className: 'aiwb2-card' },
@@ -1334,6 +1381,7 @@ function buildCSS() {
           else if (kind === 'set') result = await api.call('set', { sid: sidRef.current, key: params.key, value: params.value });
           else if (kind === 'quote') result = await api.call('quote', { sid: sidRef.current });
           else if (kind === 'validate') result = await api.call('validate', { sid: sidRef.current });
+          else if (kind === 'ops') result = await api.call('ops', { sid: sidRef.current, refresh: params.refresh === true });
           else if (kind === 'precheck') {
             result = await api.call('precheck', { sid: sidRef.current, dsh: params.dsh, epsAcknowledged: params.epsAcknowledged });
             if (result?.ok) result = await api.call('validate', { sid: sidRef.current });
