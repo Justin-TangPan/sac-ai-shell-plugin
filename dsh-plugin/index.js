@@ -27,7 +27,7 @@ import { registerDeployRoute } from './web-entry.js';
 import { fixedWorkflow } from './fixed-workflow.js';
 import { parameterValueAllowed } from './parameter-schema.js';
 import { createRfsDeploymentChannel } from './rfs-channel.js';
-import { runRfsCleanup, runRfsDeployment } from './rfs-deploy.js';
+import { readRfsDeploymentEvidence, runRfsCleanup, runRfsDeployment } from './rfs-deploy.js';
 import { readExperience } from './experience-config.js';
 import { lookupTemplateTariffs } from './quote-tariffs.js';
 import { probeApplicationEndpoint, summarizeCesMetric } from './instance-diagnostics.js';
@@ -639,6 +639,77 @@ export function apply(ctx, config = {}) {
       : result;
   };
   const diagnosticReads = new Map();
+  const rfsRunningReconciles = new Map();
+  const reconcileRunningRfs = async (session) => {
+    const view = engine.overview({ sessionId: session?.id }).payload?.view;
+    const task = view?.task;
+    if (task?.source !== 'rfs' || task.status !== 'running' || !task.stackId || !task.stackName) return;
+    if (task.reconciledAt && Date.now() - Date.parse(task.reconciledAt) < 10000) return;
+    if (rfsRunningReconciles.has(task.stackId)) return rfsRunningReconciles.get(task.stackId);
+    const read = (async () => {
+      try {
+        const project = await cloud.discoverProject(session.release?.region || 'cn-north-4');
+        if (!project.ok) return;
+        const bridge = createRfsBridge({
+          endpoint: 'https://aos.' + (session.release?.region || 'cn-north-4') + '.myhuaweicloud.com',
+          projectId: project.projectId,
+          getCredentials: resolveHuaweiCreds
+        });
+        const stack = await readInstanceStackState({ bridge, stackId: task.stackId, stackName: task.stackName });
+        if (stack.status !== 'verified') {
+          if (stack.status === 'stack_missing') {
+            engine.reportRfsProgress({
+              sessionId: session.id, step: 4, status: 'failed',
+              message: 'RFS 资源栈不存在，无法自动登记部署结果。',
+              stackId: task.stackId, stackName: task.stackName, externalTaskId: task.externalTaskId
+            });
+          }
+          return;
+        }
+        if (stack.stackStatus === 'DEPLOYMENT_FAILED') {
+          const diagnostics = await readRfsDiagnostics({
+            bridge, stackId: task.stackId, stackName: task.stackName,
+            deploymentId: task.externalTaskId, secrets: []
+          });
+          engine.saveRfsDiagnostics({ sessionId: session.id, diagnostics });
+          engine.reportRfsProgress({
+            sessionId: session.id, step: 4, status: 'failed',
+            message: 'RFS 资源栈部署失败，请查看资源级诊断。',
+            stackId: task.stackId, stackName: task.stackName, externalTaskId: task.externalTaskId
+          });
+          return;
+        }
+        if (stack.stackStatus !== 'DEPLOYMENT_COMPLETE') {
+          engine.reportRfsProgress({
+            sessionId: session.id, step: 3, status: 'running',
+            message: 'RFS 资源栈状态：' + (stack.stackStatus || 'UNKNOWN'),
+            stackId: task.stackId, stackName: task.stackName, externalTaskId: task.externalTaskId
+          });
+          return;
+        }
+        const evidence = await readRfsDeploymentEvidence({
+          bridge, session,
+          stackId: task.stackId, stackName: task.stackName, taskId: task.externalTaskId
+        });
+        if (!engine.syncHostDeployment({ sessionId: session.id, evidence })) {
+          throw new Error('RFS 已完成，但实例登记校验失败。');
+        }
+        engine.reportRfsProgress({
+          sessionId: session.id, step: 5, status: 'succeeded',
+          message: 'RFS 部署完成，已恢复并登记实例。',
+          stackId: task.stackId, stackName: task.stackName, externalTaskId: task.externalTaskId
+        });
+      } catch (error) {
+        engine.reportRfsProgress({
+          sessionId: session.id, step: 3, status: 'running',
+          message: '云端部署已完成核验重试，当前仍等待 RFS 终态：' + String(error?.message || error),
+          stackId: task.stackId, stackName: task.stackName, externalTaskId: task.externalTaskId
+        });
+      }
+    })();
+    rfsRunningReconciles.set(task.stackId, read);
+    try { await read; } finally { rfsRunningReconciles.delete(task.stackId); }
+  };
   const refreshRfsDiagnostics = async (session) => {
     const task = engine.overview({ sessionId: session.id }).payload?.view?.task;
     if (task?.source !== 'rfs' || task.status !== 'failed' || !task.stackId) return;
@@ -1217,6 +1288,7 @@ export function apply(ctx, config = {}) {
         // wrap() 展开压缩视图；面板表单还需要 Schema/默认值/预置提示词（overview/entry 才携带）
         let hostDeployment;
         if (action === 'get' && evidenceSession?.release) {
+          await reconcileRunningRfs(engine.deploymentSession(evidenceSession));
           if (evidenceSession.instanceId) await refreshInstanceStates([evidenceSession.instanceId]);
           await refreshRfsDiagnostics(engine.deploymentSession(evidenceSession));
           hostDeployment = await readHostDeploymentEvidence({
