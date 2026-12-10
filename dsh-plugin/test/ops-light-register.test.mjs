@@ -7,6 +7,9 @@ import test from 'node:test';
 import { createCatalog } from '../catalog.js';
 
 const template = Buffer.from(`
+provider "huaweicloud" {
+  region = "ap-southeast-3"
+}
 variable "enterprise_project_id" {
   type = string
   default = null
@@ -21,6 +24,10 @@ variable "ecs_password" {
   type = string
   sensitive = true
 }
+variable "password" {
+  type = string
+  sensitive = true
+}
 variable "system_disk_size" {
   default = 40
 }
@@ -32,6 +39,12 @@ variable "charging_mode" {
 }
 variable "charging_period" {
   default = 1
+}
+variable "bandwidth_size" {
+  default = 100
+}
+variable "charging_unit" {
+  default = "month"
 }
 variable "hidden_extra" {
   default = "hidden"
@@ -70,13 +83,18 @@ test('light registration derives fields, stores managed bytes, and publishes onc
   assert.equal(release.app, '轻量注册方案');
   assert.equal(release.templateUrl, `catalog://sha256/${checksum}/main.tf`);
   assert.equal(release.checksum, checksum);
-  assert.deepEqual(release.regions, [{ region: 'cn-north-4', templateUrl: release.templateUrl, checksum }]);
+  assert.deepEqual(release.regions, [{ region: 'ap-southeast-3', templateUrl: release.templateUrl, checksum }]);
+  assert.match(release.skill, /ap-southeast-3/);
   assert.equal(release.output, 'web_url');
   assert.equal(release.schema.ecs_password.type, 'secret');
+  assert.equal(release.schema.password.type, 'secret');
   assert.equal(release.schema.ecs_name.default, 'light');
   assert.equal(release.userVariables.includes('enterprise_project_id'), false);
   assert.equal(release.userVariables.includes('hidden_extra'), false);
   assert.equal(release.userVariables.includes('ecs_password'), true);
+  assert.equal(release.userVariables.includes('password'), true);
+  assert.equal(release.userVariables.includes('bandwidth_size'), true);
+  assert.equal(release.userVariables.includes('charging_unit'), true);
   assert.equal(release.delivery.capability.uninstall, true);
   assert.equal((await catalog.resolve(row.id)).checksum, checksum);
 
