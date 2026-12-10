@@ -944,10 +944,18 @@ function buildCSS() {
           gateNote ? h('div', { className: 'aiwb2-note', style: { margin: '0 0 8px', color: '#9e5a10' } }, gateNote) : null,
           h('button', { className: btn === 'danger' ? 'aiwb2-btn danger' : 'aiwb2-btn', disabled: disabled || !!gateNote, onClick: gateNote ? undefined : onClick }, title === 'AI 健康检查' ? '立即检查' : title === '资源扩容' ? '升配' : '执行'));
       return h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, margin: '10px 0' } },
-        card('AI 健康检查', '检查资源与应用运行状态', null, false, () => act('ops', { refresh: true }).then(() => setTick?.((t) => t + 1)), gate('monitor') ? '缺少 ECS 或应用访问地址' : null),
+        card('AI 健康检查', '检查资源与应用运行状态', null, inst.state !== 'running', () => act('ops', { refresh: true }).then(() => setTick?.((t) => t + 1)), gate('monitor') ? '缺少 ECS 或应用访问地址' : null),
         card('资源扩容', '仅支持升配（确认新增费用）', null, inst.state !== 'running', openResize, gate('resize') ? '未接入升配' : null),
-        card('运行日志', '聚合部署、资源事件与诊断', null, false, () => act('ops', { refresh: true }).then(() => setTick?.((t) => t + 1)), gate('logs') ? '尚无 RFS 资源栈日志' : null),
+        card('运行日志', '聚合部署、资源事件与诊断', null, inst.state !== 'running', () => act('ops', { refresh: true }).then(() => setTick?.((t) => t + 1)), gate('logs') ? '尚无 RFS 资源栈日志' : null),
         card('方案卸载', '确认释放范围与数据影响', 'danger', inst.state !== 'running', openUninstall, gate('uninstall') ? '未接入卸载' : null));
+    }
+
+    function customerResources(resources = []) {
+      const rules = resources.filter((resource) => resource.type === 'huaweicloud_networking_secgroup_rule');
+      const primary = resources.filter((resource) => resource.type !== 'huaweicloud_networking_secgroup_rule');
+      return primary.map((resource) => resource.type === 'huaweicloud_networking_secgroup' && rules.length
+        ? { ...resource, detail: `${resource.detail || '安全组'}；含 ${rules.length} 条入站规则` }
+        : resource);
     }
 
     function StageOps({ v, api, busy, act, openUninstall, openResize }) {
@@ -967,12 +975,17 @@ function buildCSS() {
       const monitoring = metrics?.monitoring || inst.telemetry?.monitoring || null;
       const health = metrics?.health || inst.telemetry?.health || null;
       const logs = metrics?.logs || inst.telemetry?.logs || null;
+      const stateLabel = inst.state === 'deleting' ? '卸载中' : inst.state === 'uninstalled' ? '已卸载' : inst.state === 'running' ? '运行中' : inst.state;
       const metricCard = (label, metric) => h('div', { className: 'aiwb2-card', style: { minWidth: 0 } },
         h('div', { style: { fontSize: 11, color: '#69707a' } }, label),
         h('div', { style: { fontSize: 24, fontWeight: 700, margin: '4px 0' } }, metric?.latest == null ? '待确认' : `${metric.latest}${metric.unit || ''}`),
         metric?.points?.length ? h(MetricSparkline, { points: metric.points }) : h('div', { className: 'aiwb2-note' }, metric?.reason || 'CES 暂未返回指标'),
         metric?.average == null ? null : h('div', { className: 'aiwb2-note' }, `近 1 小时均值 ${metric.average}${metric.unit || ''}`));
-      const monitorBlock = cap && !cap.monitor
+      const monitorBlock = inst.state === 'deleting'
+        ? h('div', { className: 'aiwb2-statusline' }, h('b', null, '卸载进行中'), h('span', null, '健康检查已暂停，等待云端完成资源释放。'))
+        : inst.state === 'uninstalled'
+          ? h('div', { className: 'aiwb2-statusline' }, h('b', null, '实例已卸载'), h('span', null, '健康检查与监控已停止。'))
+          : cap && !cap.monitor
         ? h('div', { className: 'aiwb2-warn' }, '缺少 ECS 或应用访问地址，暂无法执行健康检查。')
         : h(React.Fragment, null,
             h('div', { className: 'aiwb2-statusline ' + (health?.status === 'pass' ? '' : 'warn') },
@@ -1003,9 +1016,17 @@ function buildCSS() {
               l.message || l.type || '')));
       return h('div', null,
         h('div', { className: 'aiwb2-statusline' },
-          h('span', { className: inst.state === 'running' ? 'aiwb2-ok' : 'aiwb2-err' }, inst.state === 'running' ? '●' : '○'),
+          h('span', { className: inst.state === 'running' ? 'aiwb2-ok' : 'aiwb2-err', style: inst.state === 'deleting' ? { color: '#9e5a10' } : null }, inst.state === 'running' || inst.state === 'deleting' ? '●' : '○'),
           h('b', null, `${v.design?.name || v.solution.name} · ${inst.id}`),
-          h('span', { style: { marginLeft: 'auto', fontSize: 11 } }, `${inst.region || ''} · ${inst.spec || ''} · ${inst.state === 'running' ? '运行中' : inst.state}`)),
+          h('span', { style: { marginLeft: 'auto', fontSize: 11 } }, `${inst.region || ''} · ${inst.spec || ''} · ${stateLabel}`)),
+        inst.cleanup
+          ? h('div', { className: inst.cleanup.status === 'failed' ? 'aiwb2-warn' : 'aiwb2-statusline' },
+              h('b', null, inst.cleanup.status === 'succeeded' ? '卸载完成' : inst.cleanup.status === 'failed' ? '卸载异常' : '正在卸载'),
+              h('span', null, inst.cleanup.message || '正在等待云端返回删除结果。'),
+              inst.cleanup.status === 'running' ? h('span', { style: { marginLeft: 'auto', fontSize: 11 } }, '页面将自动刷新') : null)
+          : inst.state === 'uninstalled'
+            ? h('div', { className: 'aiwb2-statusline' }, h('b', null, '卸载完成'), h('span', null, '关联云资源已释放，可返回方案实例清除本地记录。'))
+            : null,
         Object.keys({ access_instructions: '访问应用', operations_instructions: '运维与备份' })
           .filter((key) => v.hostDeployment?.deployment?.instructions?.[key])
           .map((key) => h('section', { key, className: 'aiwb2-card' },
@@ -1024,7 +1045,7 @@ function buildCSS() {
           h('summary', { style: { fontWeight: 700, fontSize: 13, cursor: 'pointer' } }, '关联资源'),
           h('table', { className: 'aiwb2-table' },
             h('tr', null, h('th', null, '资源'), h('th', null, '真实资源 ID'), h('th', null, '状态')),
-            (inst.resources || []).map((r, i) => h('tr', { key: i },
+            customerResources(inst.resources).map((r, i) => h('tr', { key: i },
               h('td', null, r.name), h('td', { className: 'aiwb2-code' }, r.id || '—'), h('td', null, r.state))))),
         h('div', { className: 'aiwb2-note' }, cap
           ? (capabilityNotes(cap) ? `按解决方案实例统一管理。${capabilityNotes(cap)}。` : '按解决方案实例统一管理；扩容仅升配、卸载需确认释放范围（以真实接口为准）。')
@@ -1318,6 +1339,7 @@ function buildCSS() {
           const r = await api.call('get', scope ? { dsh: scope } : sidRef.current ? { sid: sidRef.current } : {});
           if (scope && (snapshotOf(svcOf(ctx, 'uiSession')?.adapter?.current)?.key || entrySessionId) !== scope) return;
           if (r?.ok && r.view) {
+            setError(null);
             if (r.schema) schemaRef.current = r.schema;
             const nv = { ...r.view, schema: r.schema || schemaRef.current || {}, defaults: r.defaults || {}, presetPrompts: r.presetPrompts || [] };
             sidRef.current = nv.conversation.id;
@@ -1607,7 +1629,10 @@ function buildCSS() {
           h('div', { className: 'aiwb2-mrow' }, h('span', null, '公开价参考'), h('b', { className: 'aiwb2-price' }, tariffDisplay?.summary || '单位价格暂不可用')),
           h('div', { className: 'aiwb2-note' }, '实际成交价、优惠及其他费用以华为云订单为准。')) : null,
         // —— 卸载确认弹窗（OP-05，双重确认）——
-        modal?.kind === 'uninstall' ? h(UninstallModal, { ctx, api, v, dsh: activeChat, onClose: () => setModal(null), onDone: refresh }) : null,
+        modal?.kind === 'uninstall' ? h(UninstallModal, {
+          ctx, api, v, dsh: activeChat, onClose: () => setModal(null),
+          onDone: () => { setNotice({ ok: true, text: '卸载任务已提交，正在等待云端完成资源释放。' }); refresh(); }
+        }) : null,
         // —— 扩容确认弹窗（OP-04，仅升配 + 双确认）——
         modal?.kind === 'resize' ? h(ResizeModal, { api, v, onClose: () => setModal(null), onDone: refresh }) : null,
         // —— 费用明细弹窗（底栏「查看明细」，修复原型残留的阶段跳转问题——直接展示，不跳转）——
@@ -1667,7 +1692,7 @@ function buildCSS() {
       },
         h('div', { className: 'aiwb2-warn' }, '卸载将释放该方案实例的全部云资源（计算/存储/网络），不可逆；数据不会保留，请先自行备份。'),
         h('div', { className: 'aiwb2-mrow' }, h('span', null, '实例'), h('b', null, `${inst.id} · ${inst.label}`)),
-        (inst.resources || []).map((r, i) => h('div', { className: 'aiwb2-mrow', key: i }, h('span', null, r.name), h('span', null, r.detail))),
+        customerResources(inst.resources).map((r, i) => h('div', { className: 'aiwb2-mrow', key: i }, h('span', null, r.name), h('span', null, r.detail))),
         h('label', { style: { display: 'flex', gap: 6, marginTop: 10, fontSize: 12 } },
           h('input', { type: 'checkbox', checked: agree, onChange: (e) => setAgree(e.target.checked) }),
           v.solution.published && !v.solution.previewOnly

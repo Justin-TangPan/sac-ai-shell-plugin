@@ -33,11 +33,20 @@ export async function deriveTerraformPrecheckPlan({ workspace, release, config =
   if (!Array.isArray(manifest.templateFiles) || manifest.templateFiles.length !== 1 || path.basename(manifest.templateFiles[0]) !== manifest.templateFiles[0]) {
     throw new Error('当前预检适配器仅支持单个根模块 Terraform 文件。');
   }
-  const source = await fs.readFile(path.join(workspace, manifest.templateFiles[0]), 'utf8');
+  const templateFile = manifest.templateFiles[0];
+  const source = await fs.readFile(path.join(workspace, templateFile), 'utf8');
   const digest = crypto.createHash('sha256').update(source).digest('hex');
   if (digest !== manifest.checksum || digest !== release.checksum) throw new Error('Terraform 模板摘要校验失败，拒绝对已变更文件执行预检。');
-  const [doc, parseError] = hcl.parseToObject(source);
-  if (parseError || !doc) throw new Error('无法解析已发布 Terraform 模板，预检按未知阻断。');
+  let doc;
+  if (templateFile.endsWith('.tf.json')) {
+    try { doc = JSON.parse(source); }
+    catch { throw new Error('无法解析已发布 Terraform JSON 模板，预检按未知阻断。'); }
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('已发布 Terraform JSON 模板根节点无效。');
+  } else {
+    const [parsed, parseError] = hcl.parseToObject(source);
+    if (parseError || !parsed) throw new Error('无法解析已发布 Terraform 模板，预检按未知阻断。');
+    doc = parsed;
+  }
 
   const variables = {};
   for (const [key, raw] of Object.entries(doc.variable || {})) {
@@ -102,7 +111,9 @@ export async function deriveTerraformPrecheckPlan({ workspace, release, config =
   if (ecs.count > 0 && imageBlocks.length !== 1) unknown.push('ECS 镜像数据源数量无法唯一确定');
   const imageName = resolveValue(imageBlocks[0]?.name, variables);
   if (ecs.count > 0 && imageName === undefined) unknown.push('ECS 镜像名称/ID无法从模板确定');
-  const region = resolveValue(blocks(doc.provider?.huaweicloud)[0]?.region, variables);
+  const provider = doc.provider?.huaweicloud;
+  const providerBlocks = Array.isArray(provider) ? provider : provider ? [provider] : [];
+  const region = resolveValue(providerBlocks[0]?.region, variables);
   if (!region) unknown.push('HuaweiCloud provider 区域未在模板中固定');
   const sgRuleCount = resources.filter((r) => r.type === 'huaweicloud_networking_secgroup_rule')
     .reduce((sum, r) => sum + r.count, 0);

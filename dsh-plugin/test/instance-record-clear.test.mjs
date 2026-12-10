@@ -43,3 +43,15 @@ test('an OBS-only removed record is excluded even when no other local instance e
   assert.equal(restored.mine({}).payload.instances.length, 0);
   restored.dispose();
 });
+
+test('a running cleanup is visible as deleting and can finish without blocking the instance index', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aiwb-cleanup-state-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const engine = createEngine({ dataFile: path.join(dir, 'state.json'), mode: 'real' });
+  engine.hydrateInstances([{ id: 'INS-0009', name: '待卸载方案', state: 'running', stackId: 'stack-9', stackName: 'stack-9' }]);
+  assert.equal(engine.recordRfsCleanup({ instanceId: 'INS-0009', status: 'running', message: '正在删除' }), true);
+  assert.equal(engine.mine({}).payload.instances[0].state, 'deleting');
+  assert.equal(engine.recordRfsCleanup({ instanceId: 'INS-0009', status: 'failed', message: '删除失败' }), true);
+  assert.equal(engine.mine({}).payload.instances[0].state, 'running');
+  engine.dispose();
+});

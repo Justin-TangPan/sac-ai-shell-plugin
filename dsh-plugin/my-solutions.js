@@ -165,6 +165,7 @@ function stateInfo(state) {
 const STATUS_OPTIONS = [
   ['', '全部状态'],
   ['deploying', '部署中'],
+  ['deleting', '卸载中'],
   ['running', '运行中'],
   ['stopped', '已停止'],
   ['uninstalled', '已卸载'],

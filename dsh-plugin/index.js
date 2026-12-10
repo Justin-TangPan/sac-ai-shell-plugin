@@ -256,14 +256,14 @@ export function apply(ctx, config = {}) {
     });
     const r = await nativeCloud.runPrechecks({ region: derived.region, plan: derived.plan, epsAcknowledged, scope: 'quota' });
     if (derived.unknown.length) {
-      r.items.push({ item: 'template_plan', api: 'verified Terraform HCL parser', status: 'unknown', reason: derived.unknown.join('；'),
-        evidence: { checked_at: new Date().toISOString(), api: 'verified Terraform HCL parser' } });
+      r.items.push({ item: 'template_plan', api: 'verified Terraform template parser', status: 'unknown', reason: derived.unknown.join('；'),
+        evidence: { checked_at: new Date().toISOString(), api: 'verified Terraform template parser' } });
       r.allKnown = false;
       r.allPass = false;
     } else {
-      r.items.push({ item: 'template_plan', api: 'verified Terraform HCL parser', status: 'pass',
+      r.items.push({ item: 'template_plan', api: 'verified Terraform template parser', status: 'pass',
         summary: { region: derived.region, resourceTypes: Object.entries(derived.plan).filter(([, value]) => value && typeof value === 'object' && 'count' in value).map(([key, value]) => `${key}:${value.count}`) },
-        evidence: { checked_at: new Date().toISOString(), api: 'verified Terraform HCL parser' } });
+        evidence: { checked_at: new Date().toISOString(), api: 'verified Terraform template parser' } });
     }
     fs.mkdirSync(workspace, { recursive: true });
     const file = path.join(workspace, 'prechecks.json');
@@ -664,6 +664,48 @@ export function apply(ctx, config = {}) {
     const view = engine.overview({ sessionId: session.id }).payload?.view;
     if (kind === 'rfs' && view?.instance?.cloudCheck?.status === 'stack_missing') return fail('RESOURCES_RECONCILIATION_REQUIRED', '原资源栈已不存在，请先核验关联资源归属；如需重新部署，请新建独立部署会话。');
     if (kind === 'rfs' && (view?.task?.status === 'running' || (!view?.task && view?.rfsSubmission?.status === 'submitting'))) return fail('DUPLICATE_TASK', '当前部署任务仍在执行，请在第三步查看进度，不要重复提交。');
+    if (kind === 'cleanup') {
+      const instance = view?.instance;
+      if (!instance || !session.instanceId) return fail('INSTANCE_NOT_FOUND', '当前会话没有可卸载的方案实例。');
+      if (instance.state === 'uninstalled') return fail('ALREADY_UNINSTALLED', '该方案实例已经卸载。');
+      if (instance.cleanup?.status === 'running') return fail('DUPLICATE_TASK', '卸载任务正在执行，请在实例管理中查看进度。');
+      if (!instance.stackId || !instance.stackName) return fail('RFS_STACK_REQUIRED', '实例缺少 RFS 资源栈信息，无法安全卸载。');
+      const projectIdResult = await cloud.discoverProject(session.release?.region || 'cn-north-4');
+      if (!projectIdResult.ok) return fail('RFS_PROJECT_UNAVAILABLE', projectIdResult.error.message);
+      engine.recordRfsCleanup({ instanceId: session.instanceId, status: 'running', message: '已提交 RFS 资源栈删除，正在等待云端完成。' });
+      setImmediate(async () => {
+        try {
+          const result = await runRfsCleanup({
+            engine,
+            session,
+            projectId: projectIdResult.projectId,
+            getCredentials: resolveHuaweiCreds
+          });
+          engine.recordRfsCleanup({
+            instanceId: session.instanceId,
+            status: 'succeeded',
+            message: `RFS 资源栈删除完成（${result.status}）。`
+          });
+        } catch (error) {
+          engine.recordRfsCleanup({
+            instanceId: session.instanceId,
+            status: 'failed',
+            message: `RFS 清理未完成：${String(error?.message || error)}`
+          });
+        }
+      });
+      return {
+        ok: true,
+        payload: {
+          stackId: instance.stackId,
+          stackName: instance.stackName,
+          status: 'DELETION_IN_PROGRESS',
+          cleanup: engine.instance({ id: session.instanceId }).payload?.instance?.cleanup || null,
+          view: engine.overview({ sessionId: session.id }).payload.view
+        },
+        summary: '卸载任务已提交，云端资源栈正在删除。页面会自动刷新状态。'
+      };
+    }
     const reject = (result) => {
       if (kind === 'rfs') engine.recordRfsSubmission({ sessionId: session.id, error: result.error || { code: 'VALIDATION_FAILED', message: '部署校验未通过，请查看检查详情。' } });
       return result;
@@ -678,15 +720,6 @@ export function apply(ctx, config = {}) {
     const projectIdResult = await cloud.discoverProject(session.release?.region || 'cn-north-4');
     if (!projectIdResult.ok) return reject(fail('RFS_PROJECT_UNAVAILABLE', projectIdResult.error.message));
     try {
-      if (kind === 'cleanup') {
-        const result = await runRfsCleanup({
-          engine,
-          session,
-          projectId: projectIdResult.projectId,
-          getCredentials: resolveHuaweiCreds
-        });
-        return { ok: true, payload: { ...result, view: engine.overview({ sessionId: session.id }).payload.view } };
-      }
       const result = await runRfsDeployment({
         engine,
         session,
@@ -697,7 +730,7 @@ export function apply(ctx, config = {}) {
       return { ok: true, payload: { ...result, view: engine.overview({ sessionId: session.id }).payload.view } };
     } catch (error) {
       if (kind === 'rfs') engine.reportRfsProgress({ sessionId: session.id, step: engine.overview({ sessionId: session.id }).payload?.view?.task?.currentStep || 0, status: 'failed', message: error.message });
-      return fail(kind === 'cleanup' ? 'RFS_CLEANUP_FAILED' : 'RFS_DEPLOY_FAILED', error.message);
+      return fail('RFS_DEPLOY_FAILED', error.message);
     }
   };
 

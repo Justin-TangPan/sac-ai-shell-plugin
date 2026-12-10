@@ -82,6 +82,25 @@ function evidenceOf({ session, stackId, stackName, taskId, resources, outputs, d
   };
 }
 
+export async function readAllStackResources({ bridge, stackId, stackName, pageSize = 100 }) {
+  const resources = [];
+  const seen = new Set();
+  let marker = '';
+  for (let page = 0; page < 50; page++) {
+    const response = await bridge.listStackResources({
+      stackName, stackId, limit: pageSize, marker: marker || undefined,
+      clientRequestId: randomUUID()
+    });
+    if (!response.ok) return { ok: false, error: response.error, status: response.status };
+    resources.push(...(response.data?.stack_resources || []));
+    marker = response.data?.page_info?.next_marker;
+    if (!marker) return { ok: true, resources, data: { stack_resources: resources } };
+    if (seen.has(marker)) return { ok: false, error: { code: 'RFS_PAGE_LOOP', message: 'RFS 资源分页游标重复。' } };
+    seen.add(marker);
+  }
+  return { ok: false, error: { code: 'RFS_PAGE_LIMIT', message: 'RFS 资源分页超过安全上限。' } };
+}
+
 export async function runRfsDeployment({
   engine,
   session,
@@ -187,7 +206,7 @@ export async function runRfsDeployment({
 
   progress(4, '资源部署成功，正在读取 Outputs 并登记实例');
   const [resources, outputs] = await Promise.all([
-    bridge.listStackResources({ stackName, stackId: created.data.stack_id, clientRequestId: randomUUID() }),
+    readAllStackResources({ bridge, stackName, stackId: created.data.stack_id }),
     bridge.listStackOutputs({ stackName, stackId: created.data.stack_id, clientRequestId: randomUUID() })
   ]);
   if (!resources.ok || !outputs.ok) throw new Error('读取 RFS 资源或输出失败。');
