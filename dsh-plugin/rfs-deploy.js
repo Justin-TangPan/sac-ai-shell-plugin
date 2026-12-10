@@ -101,6 +101,22 @@ export async function readAllStackResources({ bridge, stackId, stackName, pageSi
   return { ok: false, error: { code: 'RFS_PAGE_LIMIT', message: 'RFS 资源分页超过安全上限。' } };
 }
 
+export async function readRfsDeploymentEvidence({ bridge, session, stackId, stackName, taskId }) {
+  const [resources, outputs] = await Promise.all([
+    readAllStackResources({ bridge, stackName, stackId }),
+    bridge.listStackOutputs({ stackName, stackId, clientRequestId: randomUUID() })
+  ]);
+  if (!resources.ok || !outputs.ok) throw new Error('读取 RFS 资源或输出失败。');
+  return evidenceOf({
+    session,
+    stackId,
+    stackName,
+    taskId,
+    resources: resources.data.stack_resources || [],
+    outputs: outputs.data.outputs || []
+  });
+}
+
 export async function runRfsDeployment({
   engine,
   session,
@@ -205,21 +221,14 @@ export async function runRfsDeployment({
   }
 
   progress(4, '资源部署成功，正在读取 Outputs 并登记实例');
-  const [resources, outputs] = await Promise.all([
-    readAllStackResources({ bridge, stackName, stackId: created.data.stack_id }),
-    bridge.listStackOutputs({ stackName, stackId: created.data.stack_id, clientRequestId: randomUUID() })
-  ]);
-  if (!resources.ok || !outputs.ok) throw new Error('读取 RFS 资源或输出失败。');
-
-  const evidence = evidenceOf({
+  const verifiedEvidence = await readRfsDeploymentEvidence({
+    bridge,
     session,
     stackId: created.data.stack_id,
     stackName,
-    taskId: applied.data.deployment_id,
-    resources: resources.data.stack_resources || [],
-    outputs: outputs.data.outputs || []
+    taskId: applied.data.deployment_id
   });
-  if (!engine.syncHostDeployment({ sessionId: session.id, evidence })) {
+  if (!engine.syncHostDeployment({ sessionId: session.id, evidence: verifiedEvidence })) {
     throw new Error('RFS 部署成功，但工作台实例登记失败。');
   }
 
@@ -231,10 +240,10 @@ export async function runRfsDeployment({
     executionPlanId: planned.data.execution_plan_id,
     deploymentId: applied.data.deployment_id,
     status: stackStatus,
-    resourceCount: (resources.data.stack_resources || []).length,
-    outputCount: (outputs.data.outputs || []).length,
-    accessUrl: evidence.deployment.accessUrl,
-    outputs: evidence.deployment.outputs
+    resourceCount: verifiedEvidence.deployment.resources.length,
+    outputCount: verifiedEvidence.deployment.outputs.length,
+    accessUrl: verifiedEvidence.deployment.accessUrl,
+    outputs: verifiedEvidence.deployment.outputs
   };
 }
 
