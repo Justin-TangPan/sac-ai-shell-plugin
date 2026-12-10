@@ -1,8 +1,12 @@
 import { test, expect } from '@playwright/test';
 
-test('customer home hides operator surfaces and published configuration uses verified flavor options and unit prices', async ({ page }, info) => {
+test('customer home hides operator surfaces and published configuration offers preset flavor options and unit prices', async ({ page }, info) => {
   const errors = [];
+  let flavorRequests = 0;
   page.on('pageerror', (error) => errors.push(error.message));
+  page.on('request', (request) => {
+    if (new URL(request.url()).searchParams.get('action') === 'flavors') flavorRequests++;
+  });
   await page.goto('/');
   await expect(page.getByRole('button', { name: /部署模式/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /reasoning effort low/i })).toBeVisible();
@@ -22,6 +26,10 @@ test('customer home hides operator surfaces and published configuration uses ver
   expect(await flavorSelect.locator('option').count()).toBeGreaterThan(0);
   expect(await flavorSelect.locator('option').count()).toBeLessThanOrEqual(9);
   await expect(flavorSelect).toHaveValue('x1.4u.8g');
+  await expect(flavorSelect.locator('option')).toHaveCount(3);
+  await flavorSelect.selectOption('x1.2u.4g');
+  await expect(flavorSelect).toHaveValue('x1.2u.4g');
+  expect(flavorRequests).toBe(0);
   await expect(panel.getByRole('region', { name: '公开价参考' })).toContainText(/按需计费参考|包月计费参考/);
   await expect(panel.getByRole('region', { name: '公开价参考' })).toContainText(/\/小时|\/月|价格暂不可用|查询失败/);
   const footer = await panel.locator('.aiwb2-foot').boundingBox();

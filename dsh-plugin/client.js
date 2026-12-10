@@ -1581,30 +1581,19 @@ function buildCSS() {
       const qdvRef = React.useRef(null);
       const [epsAcknowledged, setEpsAcknowledged] = React.useState(false);
       const [precheckRunning, setPrecheckRunning] = React.useState(false);
-      const [flavorCatalog, setFlavorCatalog] = React.useState({ loading: true, options: [], error: null });
       const cfg = v.config || {};
-      const preferredFlavors = new Set(['x1.2u.4g', 'x1.2u.8g', 'x1.4u.8g', 'x1.4u.16g',
-        'x1.8u.16g', 'x1.8u.32g', 'x1.16u.32g', 'x1.16u.64g']);
-      const preferredAvailable = flavorCatalog.options.filter((option) => preferredFlavors.has(option.id));
-      const visibleFlavors = [...new Map((preferredAvailable.length ? preferredAvailable : flavorCatalog.options.slice(0, 8))
-        .concat(flavorCatalog.options.filter((option) => option.id === cfg.ecs_flavor_id))
-        .map((option) => [option.id, option])).values()];
+      // Offer a small, template-compatible set without a cloud read on form load.
+      // Actual account/AZ availability is checked when the order is submitted.
+      const visibleFlavors = [
+        { id: 'x1.2u.4g', label: '2 核 / 4 GB · Flexus X' },
+        { id: 'x1.4u.8g', label: '4 核 / 8 GB · Flexus X' },
+        { id: 'x1.8u.16g', label: '8 核 / 16 GB · Flexus X' }
+      ];
       const schema = v.schema || {};
       const locked = v.configLocked;
       const val = v.validation || { ok: true, errors: [] };
       const quote = v.quote;
       const billing = cfg.billing;
-      React.useEffect(() => {
-        if (!v.solution?.published) return;
-        let cancelled = false;
-        setFlavorCatalog({ loading: true, options: [], error: null });
-        api.call('flavors', { sid: v.conversation.id, billingMode: cfg.charging_mode || 'postPaid' })
-          .then((result) => { if (!cancelled) setFlavorCatalog(result?.ok
-            ? { loading: false, options: result.options || result.payload?.options || [], error: null }
-            : { loading: false, options: [], error: result?.error?.message || '可售规格查询失败' }); })
-          .catch((error) => { if (!cancelled) setFlavorCatalog({ loading: false, options: [], error: String(error?.message || error) }); });
-        return () => { cancelled = true; };
-      }, [v.solution?.published, v.conversation.id, cfg.charging_mode]);
       // quote_detail_view：同一报价只记一次（V2.6 §9.3 P1）
       React.useEffect(() => {
         if (quote?.id && qdvRef.current !== quote.id) {
@@ -1624,11 +1613,12 @@ function buildCSS() {
                 h('label', k === 'ecs_flavor_id' ? { htmlFor: 'aiwb-param-ecs-flavor' } : null, f.label || k),
                 f.type === 'secret' ? h(SecretParameterInput, { key: v.conversation.id + ':' + k, sessionId: v.conversation.id, name: k, field: f, configured: Boolean(cfg[k]), disabled: locked || busy, saveValue: value => saveSecret(k, value) }) : k === 'ecs_flavor_id' && v.solution.published ? h(React.Fragment, null,
                   h('select', { id: 'aiwb-param-ecs-flavor', className: 'aiwb2-sel', style: { width: '100%' }, value: String(cfg[k] || ''),
-                    disabled: locked || busy || flavorCatalog.loading || !visibleFlavors.length,
+                    disabled: locked || busy,
                     onChange: (e) => act('set', { key: k, value: e.target.value }) },
-                    !visibleFlavors.some((o) => o.id === cfg[k]) ? h('option', { value: String(cfg[k] || '') }, flavorCatalog.loading ? '正在查询可售规格…' : `当前配置 ${cfg[k] || '未选择'}（未核验）`) : null,
+                    cfg[k] && !visibleFlavors.some((o) => o.id === cfg[k]) ? h('option', { value: String(cfg[k]) }, `当前配置 ${cfg[k]}`) : null,
                     visibleFlavors.map((o) => h('option', { key: o.id, value: o.id }, o.label))),
-                  flavorCatalog.error ? h('div', { role: 'status', className: 'aiwb2-warn' }, flavorCatalog.error) : null)
+                  h('div', { role: 'status', style: { marginTop: 5, fontSize: 11, color: '#687381' } },
+                    '已预置常用规格；实际库存和计费方式以部署时云端结果为准。'))
                   : f.type === 'text' ? h('input', {
                   type: 'text', defaultValue: String(cfg[k]), key: String(cfg[k]), maxLength: f.maxLength,
                   required: f.required, pattern: f.pattern, disabled: locked || busy,
