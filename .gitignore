@@ -20,6 +20,8 @@ test-results/
 !/docs/engineering/
 /docs/engineering/*
 !/docs/engineering/开发文档.md
+!/docs/engineering/开发指南.md
+!/docs/engineering/开发踩坑与注意事项.md
 /docs-*/
 /Solution_Practice_*.html
 /*.docx
