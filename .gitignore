@@ -23,6 +23,12 @@ test-results/
 !/docs/engineering/开发指南.md
 !/docs/engineering/开发踩坑与注意事项.md
 !/docs/engineering/AI Shell 安装与项目拓扑.md
+!/docs/assets/
+/docs/assets/*
+!/docs/assets/screenshots/
+/docs/assets/screenshots/*
+!/docs/assets/screenshots/*.png
+!/docs/assets/screenshots/README.md
 /docs-*/
 /Solution_Practice_*.html
 /*.docx

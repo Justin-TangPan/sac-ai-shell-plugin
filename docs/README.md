@@ -30,6 +30,15 @@
 | [开发踩坑与注意事项.md](engineering/开发踩坑与注意事项.md) | 高风险区域、典型故障、红线、排查和评审清单 |
 | [AI Shell 安装与项目拓扑](<engineering/AI Shell 安装与项目拓扑.md>) | 面向用户和交付人员的整体拓扑、三平台安装及接入说明 |
 
+### 界面截图
+
+| 页面 | 截图 |
+|---|---|
+| 用户首页与方案推荐 | [01-user-home.png](assets/screenshots/01-user-home.png) |
+| 五阶段资源配置 | [02-resource-selection.png](assets/screenshots/02-resource-selection.png) |
+| 运营端方案管理 | [03-operator-solution-list.png](assets/screenshots/03-operator-solution-list.png) |
+| 运营端模板解析预览 | [04-operator-template-preview.png](assets/screenshots/04-operator-template-preview.png) |
+
 ## 阅读建议
 
 - **了解当前范围/需求口径** → 先读 `product/`，再按 `requirements/需求闭环计划.md` 对齐。
