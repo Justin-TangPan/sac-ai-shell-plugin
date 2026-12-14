@@ -32,12 +32,7 @@
 
 ### 界面截图
 
-| 页面 | 截图 |
-|---|---|
-| 用户首页与方案推荐 | [01-user-home.png](assets/screenshots/01-user-home.png) |
-| 五阶段资源配置 | [02-resource-selection.png](assets/screenshots/02-resource-selection.png) |
-| 运营端方案管理 | [03-operator-solution-list.png](assets/screenshots/03-operator-solution-list.png) |
-| 运营端模板解析预览 | [04-operator-template-preview.png](assets/screenshots/04-operator-template-preview.png) |
+[查看用户端与运营端界面截图](assets/screenshots/README.md)
 
 ## 阅读建议
 
