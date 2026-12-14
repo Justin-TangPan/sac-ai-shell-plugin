@@ -13,8 +13,13 @@ test-results/
 /.security/
 /.codeartsdoer/
 
-# Product prototypes, product design, and delivery documents stay local only.
-/docs/
+# Product prototypes, product design, and delivery documents stay local only,
+# except the repository-level documentation index and current engineering guide.
+/docs/*
+!/docs/README.md
+!/docs/engineering/
+/docs/engineering/*
+!/docs/engineering/开发文档.md
 /docs-*/
 /Solution_Practice_*.html
 /*.docx
