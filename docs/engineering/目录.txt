@@ -1,0 +1,79 @@
+当前这摊东西主要分四块：
+
+**1. 产品/工程主目录**
+```text
+C:\Users\Administrator\Desktop\Project\sac-ai-shell
+├─ dsh-plugin                         # 插件源码副本，开发副本
+├─ docs                               # 文档目录
+├─ candidates                         # Hermes 候选 Terraform 资产
+├─ README.md
+```
+
+**2. 当前实际开发插件真身**
+```text
+C:\Users\Administrator\Desktop\Project\sac-ai-shell\dsh-plugin
+├─ index.js                           # Host 半，插件主入口
+├─ engine.js                          # 业务引擎
+├─ solutions.js
+├─ my-solutions.js
+├─ skills.js
+├─ admin.html / admin.js              # 运营后台
+├─ client.js / client-entry.js        # Web 客户端/工作台面板
+├─ design-tokens.js
+├─ catalog.js                         # 方案目录/发布管理
+├─ deployment-assets.js               # 固定模板工作区生成
+├─ execution-policy.js
+├─ host-evidence.js
+├─ precheck-plan.js
+├─ native-tools.js
+├─ start-web.js                       # 启动 5000/6001 本地 Web 的入口
+├─ assets/solutions/
+│  ├─ hermes-agent/
+│  └─ deepseek-harness/
+└─ test/                              # 单测
+```
+
+```text
+C:\Users\Administrator\Documents\aishell\default-workspace\ai-deploy-workbench\dsh-plugin
+```
+
+**3. AI Shell 客户端本体**
+```text
+C:\Users\Administrator\AppData\Local\Programs\AI Shell
+├─ AI Shell.exe
+├─ resources\
+│  ├─ runtime\
+│  ├─ runtime\cli\bin\aishell.cmd
+│  └─ runtime\primary-runtime\dependencies\
+```
+
+**4. AI Shell 数据目录**
+```text
+C:\Users\Administrator\.aishell
+├─ profiles\
+│  ├─ desktop\
+│  └─ web\
+├─ sessions\
+├─ storages\
+├─ terraform\
+├─ solution-catalog\
+├─ ai-deploy-workbench\
+├─ cache\
+└─ dsh-runtimes\
+```
+
+**5. 当前 Web 运行态相关**
+```text
+C:\Users\Administrator\Desktop\Project\sac-ai-shell\.sac-web
+├─ profiles\web\                     # Web profile
+├─ catalog\                          # 当前运营端方案目录
+├─ state.json                        # 当前工作台状态
+├─ events.json
+├─ deployments\                      # 固定方案部署工作区
+└─ workbench.patch.yml               # start-web.js 生成的 overlay
+```
+
+最关键的两条路径还是：
+
+- 客户端网页：`http://127.0.0.1:5000/`
+- 运营端网页：`http://127.0.0.1:6001/`
