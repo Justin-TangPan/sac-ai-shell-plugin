@@ -79,6 +79,16 @@ test('operator publishes a validated draft directly', { timeout: 8000 }, async (
   assert.equal(listed.rows[0].entryLinks.web, 'https://workbench.example.test/deploy?' + query);
 });
 
+test('only an authenticated admin session can create a developer-mode handoff URL', { timeout: 8000 }, async (t) => {
+  const request = await startAdmin(t, 'https://workbench.example.test');
+  assert.equal((await request('developer-mode', 'wrong-token', {})).status, 401);
+  const response = await request('developer-mode', admin, {});
+  assert.equal(response.status, 200);
+  const session = await response.json();
+  assert.match(session.url, /^https:\/\/workbench\.example\.test\/#developer-mode=[a-f0-9]{64}$/);
+  assert.equal(Number.isFinite(Date.parse(session.expiresAt)), true);
+});
+
 test('operator registers a managed solution from name, prompt, and template', { timeout: 8000 }, async (t) => {
   const request = await startAdmin(t, 'https://workbench.example.test');
   const response = await request('register', admin, {
@@ -95,6 +105,58 @@ test('operator registers a managed solution from name, prompt, and template', { 
   assert.equal(row.entryLinks.regionLinks[0].region, 'cn-north-4');
   const listed = await (await request('catalog', admin)).json();
   assert.equal(listed.rows.find((entry) => entry.id === row.id).activeVersion, '1.0.0');
+});
+
+test('lite operator reads, drafts, publishes, and offlines a solution without technical fields', { timeout: 12000 }, async (t) => {
+  const request = await startAdmin(t, 'https://workbench.example.test');
+  const region = {
+    region: 'cn-north-4',
+    template: { name: 'main.tf.json', contentBase64: Buffer.from(template).toString('base64') }
+  };
+  const inspectedResponse = await request('read-template', admin, region);
+  assert.equal(inspectedResponse.status, 200);
+  const inspected = await inspectedResponse.json();
+  assert.equal(inspected.region, 'cn-north-4');
+  assert.equal(inspected.resources[0].address, 'huaweicloud_vpc.base');
+  assert.match(inspected.checksum, /^[a-f0-9]{64}$/);
+  const urlInspected = await request('read-template', admin, {
+    region: 'cn-north-4',
+    templateUrl: 'https://unit-test.obs.cn-north-4.myhuaweicloud.com/main.tf.json'
+  });
+  assert.equal(urlInspected.status, 200);
+  assert.equal((await urlInspected.json()).resources[0].address, 'huaweicloud_vpc.base');
+
+  const body = {
+    name: '运营极简 VPC',
+    category: '企业应用',
+    description: '只填写基本信息、模板和提示词即可发布。',
+    prompt: '请介绍方案并引导用户完成配置和部署。',
+    recommended: true,
+    displayOrder: 3,
+    regions: [region]
+  };
+  const savedResponse = await request('light/save', admin, body);
+  assert.equal(savedResponse.status, 200);
+  const saved = await savedResponse.json();
+  assert.equal(saved.activeVersion, null);
+  assert.equal(saved.draftStatus, 'draft');
+  assert.match(saved.id, /^[a-z0-9-]+-[a-f0-9]{8}$/);
+  assert.equal(saved.draft.regions[0].region, 'cn-north-4');
+
+  const publishedResponse = await request('light/publish', admin, {
+    ...body,
+    id: saved.id,
+    revision: saved.revision
+  });
+  assert.equal(publishedResponse.status, 200);
+  const published = await publishedResponse.json();
+  assert.equal(published.activeVersion, '1.0.0');
+  assert.equal(published.draft.recommended, true);
+  assert.equal(published.entryLinks.regionLinks[0].region, 'cn-north-4');
+
+  const offlineResponse = await request('offline', admin, { id: saved.id });
+  assert.equal(offlineResponse.status, 200);
+  assert.equal((await offlineResponse.json()).activeVersion, null);
 });
 
 test('relative customer entry becomes available after direct publication', { timeout: 8000 }, async (t) => {

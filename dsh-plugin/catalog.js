@@ -79,7 +79,13 @@ function regionsOf(value) {
     const templateUrl = managedOrHttpsUrl(item.templateUrl, field + '.templateUrl');
     const checksum = strictText(item.checksum, 64, field + '.checksum').toLowerCase();
     if (!templateUrl || !checksum) throw new Error(field + ' 须包含区域、模板地址和 SHA-256。');
-    return { region, templateUrl, checksum };
+    const output = strictText(item.output, 128, field + '.output');
+    const epsVar = strictText(item.epsVar, 128, field + '.epsVar');
+    return {
+      region, templateUrl, checksum,
+      ...(output ? { output } : {}),
+      ...(epsVar ? { epsVar } : {})
+    };
   });
 }
 
@@ -373,6 +379,25 @@ function checkedUrl(raw) {
   return url;
 }
 
+function checkedRemoteTemplateUrl(raw) {
+  let url;
+  try { url = new URL(String(raw)); } catch {
+    throw new Error('请输入有效的 HTTP(S) Terraform 模板地址。');
+  }
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.hash ||
+      !templateName.test(url.pathname)) {
+    throw new Error('模板地址须为 HTTP(S) 对象地址，格式为 tf、tf.json 或 zip，且不能包含账号、密码或片段。');
+  }
+  const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local') ||
+      hostname === '0.0.0.0' || hostname === '::1' || hostname === '::' ||
+      /^127\./.test(hostname) || /^10\./.test(hostname) || /^192\.168\./.test(hostname) ||
+      /^169\.254\./.test(hostname) || /^172\.(?:1[6-9]|2\d|3[01])\./.test(hostname)) {
+    throw new Error('模板地址不能指向本机、内网或链路本地地址。');
+  }
+  return url;
+}
+
 function regionArtifactOf(asset, region) {
   if (!asset?.regions?.length) return asset;
   if (!region && asset.regions.length > 1) return null;
@@ -384,8 +409,17 @@ function regionArtifactOf(asset, region) {
 }
 
 async function boundedDownload(url, fetcher) {
-  const response = await fetcher(url.href, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
-  if (!response.ok || !response.body) throw new Error('OBS 模板不可读（HTTP ' + response.status + '）。');
+  let current = url;
+  let response;
+  for (let redirects = 0; redirects <= 5; redirects++) {
+    response = await fetcher(current.href, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    if (![301, 302, 303, 307, 308].includes(response.status)) break;
+    const location = response.headers.get('location');
+    if (!location) throw new Error('模板地址返回了缺少目标地址的重定向。');
+    current = checkedRemoteTemplateUrl(new URL(location, current).href);
+    if (redirects === 5) throw new Error('模板地址重定向次数过多。');
+  }
+  if (!response.ok || !response.body) throw new Error('Terraform 模板不可读（HTTP ' + response.status + '）。');
   if (Number(response.headers.get('content-length')) > maxBytes) throw new Error('Terraform 模板超过 8 MB。');
   let size = 0;
   const chunks = [];
@@ -505,10 +539,11 @@ function deriveTemplateParameterOptions(variables, epsVar, expansion, allowedVar
       if (hasDefault && variable.default !== '' && variable.default != null) {
         throw new Error('敏感密码参数不得携带明文默认值：' + key);
       }
+      const hasUsableDefault = hasDefault && variable.default !== '' && variable.default != null;
       const bounds = lengthBoundsOf(validationConditionOf(variable), key);
       options[key] = {
         type: 'secret',
-        required: !hasDefault || variable.nullable === false,
+        required: !hasUsableDefault || variable.nullable === false,
         minLength: bounds.min ?? 8,
         maxLength: bounds.max ?? 26
       };
@@ -573,7 +608,7 @@ function parseTemplateFiles(files, asset) {
       if (!v || v.sensitive !== true || (v.default != null && v.default !== '') ||
           options.required !== true || !Number.isInteger(options.minLength) || options.minLength < 1 ||
           !Number.isInteger(options.maxLength) || options.maxLength < options.minLength || options.maxLength > 150) {
-        throw new Error('敏感密码参数须为 sensitive 且无默认值，并声明 required/minLength/maxLength：' + key);
+        throw new Error('敏感密码参数须声明 sensitive，且不得提供非空默认值：' + key);
       }
       schema[key] = { label: fieldLabel(key, v.description), help: fieldHelp(key, v.description), type: 'secret', required: options.required,
         minLength: options.minLength, maxLength: options.maxLength, default: '' };
@@ -653,6 +688,107 @@ export async function readVerifiedTemplateFiles(asset, fetcher = fetch) {
   return files.map(([name, contents]) => ({ name, contents }));
 }
 
+function safeUploadedTemplateName(name, bytes) {
+  const raw = typeof name === 'string' ? path.posix.basename(name) : '';
+  if (/^[A-Za-z0-9][A-Za-z0-9_-]*\.tf\.json$/i.test(raw)) return raw;
+  if (/^[A-Za-z0-9][A-Za-z0-9_-]*\.tf$/i.test(raw)) return raw;
+  if (/^[A-Za-z0-9][A-Za-z0-9_-]*\.zip$/i.test(raw)) return raw;
+  if (/\.tf\.json$/i.test(raw)) return 'template-' + hash(bytes).slice(0, 12) + '.tf.json';
+  if (/\.tf$/i.test(raw)) return 'template-' + hash(bytes).slice(0, 12) + '.tf';
+  if (/\.zip$/i.test(raw)) return 'template-' + hash(bytes).slice(0, 12) + '.zip';
+  throw new Error('Terraform 模板文件名须以 tf、tf.json 或 zip 结尾。');
+}
+
+function nextReleasedVersion(row) {
+  const versions = Object.keys(row?.releases || {}).filter((version) => versionId.test(version))
+    .sort((a, b) => {
+      const aa = a.split('.').map(Number);
+      const bb = b.split('.').map(Number);
+      return aa[0] - bb[0] || aa[1] - bb[1] || aa[2] - bb[2];
+    });
+  return nextSemver(versions.at(-1) || row?.draft?.version);
+}
+
+function templateVariableSummary(variables, parsed) {
+  return [...variables].map(([name, variable]) => {
+    const field = parsed.schema[name];
+    const options = Array.isArray(field?.options) ? field.options :
+      Array.isArray(field) ? field : null;
+    const rawType = typeof variable.type === 'string' ? variable.type : field?.type || 'unknown';
+    const type = rawType.replace(/^\$\{|\}$/g, '').trim() || 'unknown';
+    return {
+      name,
+      label: field?.label || variable.description || name,
+      type,
+      sensitive: variable.sensitive === true,
+      required: !own(variable, 'default') || variable.nullable === false,
+      defaultValue: variable.sensitive === true || !own(variable, 'default') ? null : variable.default,
+      constraints: options ? options.join(' / ') :
+        field?.pattern ? field.pattern :
+        field?.minLength != null || field?.maxLength != null
+          ? `${field.minLength != null ? `至少 ${field.minLength}` : ''}${field.minLength != null && field.maxLength != null ? '，' : ''}${field.maxLength != null ? `最多 ${field.maxLength}` : ''} 字符`
+          : ''
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function inspectLightTemplate(input, fetcher) {
+  const selectedRegion = strictText(input?.region, 32, 'region');
+  if (!REGION_ID.test(selectedRegion)) throw new Error('请选择有效的部署区域。');
+  let bytes;
+  let templateFileName;
+  let sourceUrl;
+  if (input?.templateBytes != null) {
+    if (!(input.templateBytes instanceof Uint8Array) || !input.templateBytes.length) {
+      throw new Error('请导入有效的 Terraform 模板文件。');
+    }
+    bytes = Buffer.from(input.templateBytes);
+    if (bytes.length > maxBytes) throw new Error('Terraform 模板超过 8 MB。');
+    templateFileName = safeUploadedTemplateName(input.templateName, bytes);
+    sourceUrl = new URL('https://light-registration.invalid/' + encodeURIComponent(templateFileName));
+  } else {
+    const raw = strictText(input?.templateUrl, 2048, 'templateUrl');
+    if (!raw) throw new Error('请输入 Terraform 模板地址或导入模板文件。');
+    sourceUrl = raw.startsWith('catalog:') ? checkedUrl(raw) : checkedRemoteTemplateUrl(raw);
+    bytes = await boundedDownload(sourceUrl, fetcher);
+    templateFileName = safeUploadedTemplateName(path.posix.basename(decodeURIComponent(sourceUrl.pathname)), bytes);
+  }
+  const files = filesOf(sourceUrl, bytes);
+  const detectedRegion = templateRegion(files);
+  if (detectedRegion !== selectedRegion) {
+    throw new Error(`模板声明的区域 ${detectedRegion} 与所选区域 ${selectedRegion} 不一致。`);
+  }
+  const { variables, outputs } = templateDefinitions(files);
+  const epsVar = variables.has('enterprise_project_id') ? 'enterprise_project_id' : 'none';
+  const output = preferredOutput(outputs);
+  const userVariables = lightUserVariables(variables, epsVar);
+  const parsed = parseTemplateFiles(files, {
+    epsVar, output, userVariables, previewOnly: false
+  });
+  if (Object.hasOwn(parsed.schema, 'admin_password') || Object.hasOwn(parsed.schema, 'keypair_name')) {
+    throw new Error('模板须统一使用 ecs_password，不能使用 admin_password 或 keypair_name。');
+  }
+  return {
+    bytes,
+    checksum: hash(bytes),
+    templateFileName,
+    region: detectedRegion,
+    output,
+    epsVar,
+    userVariables,
+    parsed,
+    summary: {
+      checksum: hash(bytes),
+      region: detectedRegion,
+      templateName: templateFileName,
+      variables: templateVariableSummary(variables, parsed),
+      resources: parsed.plan.resources.map(({ address, type }) => ({ address, type })),
+      outputs: parsed.plan.outputs,
+      selectedOutput: output
+    }
+  };
+}
+
 export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = null }) {
   fetcher = createCatalogAssetFetcher({ dir, fetcher });
   const file = path.join(dir, 'catalog.json');
@@ -721,8 +857,12 @@ export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = nu
       return release ? [{ id: row.id, version: row.activeVersion, name: release.name,
         app: release.app, description: release.description, category: release.category,
         prompt: release.prompt, visibility: release.visibility, recommended: release.recommended === true,
-        displayOrder: release.displayOrder || 0, regions: (release.regions || []).map(({ region }) => region) }] : [];
-    }).sort((a, b) => a.displayOrder - b.displayOrder || a.name.localeCompare(b.name, 'zh-CN')),
+        displayOrder: release.displayOrder || 0, regions: (release.regions || []).map(({ region }) => region),
+        updatedAt: row.updatedAt || '' }] : [];
+    }).sort((a, b) =>
+      a.displayOrder - b.displayOrder ||
+      String(b.updatedAt).localeCompare(String(a.updatedAt)) ||
+      a.name.localeCompare(b.name, 'zh-CN')),
     validate,
     save: (input, expectedRevision) => mutate((catalog) => {
       const draft = normalize(input);
@@ -827,6 +967,102 @@ export function createCatalog({ dir, fetcher = fetch, verifyTestAttestation = nu
       if (!asset) return null;
       const parsed = await verifyTemplate(asset, fetcher);
       return { ...asset, ...parsed };
+    },
+    inspectTemplate: async (input) => (await inspectLightTemplate(input, fetcher)).summary,
+    saveLight: async (input) => {
+      const solutionName = strictText(input?.name, 160, '方案名称');
+      if (!solutionName) throw new Error('请填写方案名称。');
+      const category = strictText(input?.category, 160, '方案分类');
+      const description = strictText(input?.description, 2500, '方案简介');
+      if (!description) throw new Error('请填写方案简介。');
+      const solutionPrompt = strictText(input?.prompt, 1000, '用户预置提示词');
+      if (!solutionPrompt) throw new Error('请填写用户预置提示词。');
+      const detailUrl = httpsUrl(input?.detailUrl, '官网详情页地址');
+      const recommended = booleanOf(input?.recommended, '首页推荐');
+      const displayOrder = Number(input?.displayOrder ?? 0);
+      if (!Number.isInteger(displayOrder) || displayOrder < 0 || displayOrder > 9999) {
+        throw new Error('推荐顺序须为 0–9999 的整数。');
+      }
+      if (!Array.isArray(input?.regions) || !input.regions.length) throw new Error('请至少添加一个部署区域。');
+      if (input.regions.length > 50) throw new Error('部署区域最多 50 个。');
+      const seenRegions = new Set();
+      const currentCatalog = await read();
+      const requestedId = strictText(input?.id, 64, '方案 ID');
+      if (requestedId && !solutionId.test(requestedId)) throw new Error('方案 ID 无效。');
+      const id = requestedId || lightSolutionId(solutionName);
+      const existing = own(currentCatalog, id) && currentCatalog[id];
+      if (requestedId && !existing) throw new Error('待编辑方案不存在。');
+      if (!requestedId && existing) throw new Error('同名方案已存在，请从方案列表进入编辑。');
+
+      const preparedRegions = [];
+      const userVariables = new Set();
+      for (const regionInput of input.regions) {
+        const region = strictText(regionInput?.region, 32, '部署区域');
+        if (!REGION_ID.test(region)) throw new Error('请选择有效的部署区域。');
+        if (seenRegions.has(region)) throw new Error('部署区域不能重复。');
+        seenRegions.add(region);
+        const inspected = await inspectLightTemplate({ ...regionInput, region }, fetcher);
+        const expectedChecksum = strictText(regionInput?.expectedChecksum, 64, '模板校验值').toLowerCase();
+        if (expectedChecksum && expectedChecksum !== inspected.checksum) {
+          throw new Error(`区域 ${region} 的模板在读取后发生变化，请重新读取模板。`);
+        }
+        const managed = await importManagedTemplate({
+          dir,
+          name: inspected.templateFileName,
+          bytes: inspected.bytes
+        });
+        preparedRegions.push({
+          region,
+          templateUrl: managed.templateUrl,
+          checksum: managed.checksum,
+          output: inspected.output,
+          epsVar: inspected.epsVar
+        });
+        for (const name of inspected.userVariables) userVariables.add(name);
+      }
+
+      const firstRegion = preparedRegions[0];
+      const previous = existing?.draft || {};
+      const regionSummary = preparedRegions.map(({ region }) => region).join('、');
+      const version = existing
+        ? (previous.version && !own(existing.releases, previous.version) ? previous.version : nextReleasedVersion(existing))
+        : '1.0.0';
+      const defaults = lightDefaults(solutionName, solutionPrompt, firstRegion.output, regionSummary);
+      const previousPrompts = Array.isArray(previous.presetPrompts) ? previous.presetPrompts : [];
+      const startPrompt = previousPrompts.find((item) => item?.id === 'start') || defaults.presetPrompts[0];
+      const draft = {
+        ...defaults,
+        ...previous,
+        id,
+        version,
+        name: solutionName,
+        app: previous.app || solutionName,
+        category,
+        description,
+        detailUrl,
+        prompt: solutionPrompt,
+        skill: previous.skill || `${solutionName} 是固定 Terraform 方案。支持区域 ${regionSummary}；访问地址以 Terraform Outputs 为准。`,
+        epsVar: preparedRegions.every((item) => item.epsVar === firstRegion.epsVar) ? firstRegion.epsVar : 'none',
+        output: firstRegion.output,
+        userVariables: [...userVariables],
+        presetPrompts: [
+          {
+            ...startPrompt,
+            id: 'start',
+            label: '开始使用',
+            prompt: solutionPrompt,
+            stages: ['plan', 'select', 'deliver', 'use', 'ops']
+          },
+          ...previousPrompts.filter((item) => item?.id !== 'start')
+        ],
+        templateUrl: firstRegion.templateUrl,
+        checksum: firstRegion.checksum,
+        regions: preparedRegions,
+        visibility: 'public',
+        recommended,
+        displayOrder
+      };
+      return catalog.save(draft, input.revision);
     },
     registerLight: async ({ name, prompt, templateName, templateBytes }) => {
       const solutionName = strictText(name, 160, 'name');

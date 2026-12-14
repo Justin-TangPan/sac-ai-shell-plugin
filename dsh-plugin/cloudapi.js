@@ -3,7 +3,7 @@ import { intersectSaleableFlavors } from './saleable-flavors.js';
 // 凭据边界：AK/SK 经 getCredentials 注入，仅 Host 进程内存使用；不进入 Prompt/日志/业务文件（TF-01 红线）。
 // 返回契约：统一 {ok:true,...} / {ok:false,error:{code,message}}。
 // 预检三态：{ok:true,status:'pass'|'fail'|'unknown',item,api,evidence:{...},reason?}——unknown 必须阻断部署（红线）。
-// 接口契约与判定规则依据：docs/p3-precheck-mapping.md（2026-11-30 实测版）。
+// 接口契约与判定规则依据：docs/engineering/p3-precheck-mapping.md（2026-11-30 实测版）。
 import crypto from 'node:crypto';
 
 const sha256hex = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');

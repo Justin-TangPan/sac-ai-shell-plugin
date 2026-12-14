@@ -15,7 +15,7 @@ test('confirmation immediately opens delivery and preserves submission failures 
    if(body?.action==='rfs'){requested=true;await responseReady;await route.fulfill({json:{ok:false,error:{code:'UI_TEST_FAILURE',message:'UI 验收模拟：RFS 提交失败，未创建云资源'}}});return;}
    await route.continue();
  });
- await page.goto('/?solution_id=deepseek-harness&version=1.0.0&region=cn-north-4');
+ await page.goto('/?solution_id=deepseek-harness&version=1.0.1&region=cn-north-4');
  const panel=page.locator('.aiwb2').filter({has:page.locator('.aiwb2-steps')});
  await expect(panel.locator('.aiwb2-steps')).toBeVisible();
  await panel.locator('.aiwb2-step').filter({hasText:'资源选购'}).click();

@@ -6,652 +6,755 @@
 <title>解决方案实践 · 运营后台</title>
 <style>
 :root{
-  --bg:#f5f7fa; --panel:#fff; --line:#e3e6eb; --ink:#202936; --mut:#66707f;
-  --blue:#2f6fed; --blue-soft:#eaf1fe; --red:#c7000b; --red-soft:#fdecec;
-  --green:#16834d; --green-soft:#e6f5ec; --amber:#9a6b00; --amber-soft:#fdf4e0;
+  --red:#c7000b;--red-hover:#aa0009;--red-soft:#fff0f0;--ink:#202936;--mut:#687383;
+  --line:#e2e6eb;--bg:#f5f6f8;--panel:#fff;--blue:#3561b4;--blue-soft:#eef4ff;
+  --green:#16804c;--green-soft:#e8f6ee;--amber:#8a6200;--amber-soft:#fff7dd;
 }
-*{box-sizing:border-box}html,body{margin:0;height:100%}body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg);font-size:14px}
-button{font:inherit;cursor:pointer;border:1px solid #c9d1dc;background:#fff;color:var(--ink);border-radius:8px;padding:8px 12px}
-button:hover{border-color:#9aa4b1}button:disabled{cursor:default;opacity:.45}
-button.primary{background:var(--red);border-color:var(--red);color:#fff}
-button.ghost{background:transparent;border-color:transparent;color:var(--blue)}
-button.small{padding:4px 9px;font-size:12px}
-input,textarea,select{font:inherit;width:100%;padding:8px 10px;border:1px solid #c9d1dc;border-radius:8px;background:#fff;color:var(--ink)}
-textarea{resize:vertical}label{display:grid;gap:5px;font-size:13px;color:var(--mut)}
-label>span{color:var(--ink);font-weight:600}
-input:read-only{background:#f2f4f7;color:#6a7383}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%}body{background:var(--bg);color:var(--ink);font:14px/1.55 "Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid #d7dce3;border-radius:5px;background:#fff;padding:8px 14px;color:#303744}
 [hidden]{display:none!important}
-
-/* topbar */
-#topbar{display:flex;align-items:center;justify-content:space-between;background:#fff;border-bottom:1px solid var(--line);padding:0 20px;height:56px}
-#topbar .brand{font-weight:800;font-size:16px;letter-spacing:.3px}
-#who{color:var(--mut);font-size:13px}
-
-/* signin */
-#signin{max-width:360px;margin:10vh auto 0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:28px}
-#signin h1{font-size:20px;margin:0 0 20px}
-#signin .actions{margin-top:16px}
-.status{min-height:20px;margin-top:12px;font-size:13px;white-space:pre-wrap}
-.status.error{color:var(--red)}
-
-/* shell */
-#app{display:grid;grid-template-columns:216px 1fr;height:calc(100vh - 56px)}
-#sidenav{border-right:1px solid var(--line);background:#fff;padding:14px 10px;overflow:auto}
-#sidenav .nav-group{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:#9aa4b1;margin:16px 8px 6px}
-#sidenav .nav-group:first-child{margin-top:4px}
-#sidenav button{display:block;width:100%;text-align:left;border:none;background:transparent;border-radius:8px;padding:9px 12px;color:#3a4555}
-#sidenav button:hover{background:var(--blue-soft)}
-#sidenav button.on{background:var(--blue);color:#fff;font-weight:600}
-#sidenav button.soon{color:#b4bcc8}
-#main{overflow:auto;padding:22px 26px}
-
-.page-title{font-size:19px;font-weight:800;margin:0 0 4px}
-.page-sub{color:var(--mut);font-size:13px;margin:0 0 18px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
-.card h3{margin:0 0 12px;font-size:15px}
-.grid{display:grid;gap:14px}
-.grid.two{grid-template-columns:1fr 1fr}
-.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
-.row-actions{display:flex;gap:6px}
-.light-actions{justify-content:flex-start}
-
-/* asset list */
-.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
-.toolbar input,.toolbar select{width:auto;min-width:140px}
-table{width:100%;border-collapse:collapse}
-th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
-th{font-size:12px;color:var(--mut);font-weight:600;white-space:nowrap}
-tbody tr{cursor:pointer}
-tbody tr:hover{background:#f7f9fc}
-tbody tr.sel{background:var(--blue-soft)}
-td .name{font-weight:600}
-td .id{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--mut)}
-.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;white-space:nowrap}
-.pill.draft{background:#eef1f5;color:#4a5464}.pill.pending{background:var(--amber-soft);color:var(--amber)}
-.pill.approved{background:var(--blue-soft);color:var(--blue)}.pill.published{background:var(--green-soft);color:var(--green)}
-.pill.offline{background:#eef1f5;color:#6a7383}
-.empty{padding:34px;text-align:center;color:var(--mut)}
-
-/* editor tabs */
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;flex-wrap:wrap}
-.tabs button{border:none;background:transparent;border-bottom:2px solid transparent;border-radius:0;padding:10px 14px;color:var(--mut)}
-.tabs button.on{border-bottom-color:var(--blue);color:var(--blue);font-weight:600}
-.editor-head{display:flex;align-items:baseline;gap:12px;margin-bottom:6px;flex-wrap:wrap}
-.editor-head h2{margin:0;font-size:17px}
-.editor-head .muted{color:var(--mut);font-size:13px}
-.hint{color:var(--mut);font-size:12px;margin-top:4px}
-
-/* publish / audit */
-.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}
-code{background:#f2f4f7;padding:1px 6px;border-radius:5px}
-.badge{font-size:12px;color:var(--mut)}
-.warnbox{background:var(--amber-soft);border:1px solid #ecd9a8;border-radius:8px;padding:12px;color:#6d4e00;font-size:13px}
-.info{background:var(--blue-soft);border:1px solid #d5e3fb;border-radius:8px;padding:12px;color:#24437a;font-size:13px}
-.entry-line{display:flex;gap:10px;align-items:center;margin-bottom:8px}
-.entry-line input{flex:1}
-@media(max-width:860px){#app{grid-template-columns:1fr}#sidenav{display:none}.grid.two{grid-template-columns:1fr}}
+button:hover{border-color:#9ca5b0}button:disabled{opacity:.45;cursor:not-allowed}.primary{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+.primary:hover{background:var(--red-hover);border-color:var(--red-hover)}.link{background:none;border:0;color:var(--blue);padding:4px 7px}
+.dev-entry{background:#fff5f5;border-color:#e7aeb2;color:#a20b13;font-weight:600}.dev-entry:hover{background:#fff0f0;border-color:var(--red)}
+.link:hover{text-decoration:underline}.danger{color:var(--red)}.small{font-size:12px}.muted{color:var(--mut)}.mono{font-family:ui-monospace,Consolas,monospace}
+.top{height:64px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 32px;gap:12px}
+.brand{font-size:18px;font-weight:700;display:flex;align-items:center;gap:9px}.mark{display:grid;place-items:center;background:var(--red);color:#fff;width:29px;height:29px;border-radius:6px;font-size:17px}
+.top-divider{color:#ccd2da}.grow{flex:1}.frame{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:calc(100vh - 64px)}
+aside{background:#fff;border-right:1px solid var(--line);padding:24px 13px}.nav{background:var(--red-soft);color:#b9000b;padding:12px;border-radius:5px;font-weight:600;display:block;width:100%;text-align:left;border:0}
+.content{padding:30px 34px 64px;max-width:1500px;width:100%;margin:auto;align-self:start}.between{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1,h2,h3,p{margin:0}h1{font-size:25px;letter-spacing:-.4px}h2{font-size:17px}p{margin-top:7px}
+.login{max-width:380px;margin:12vh auto}.login .card{padding:28px}.login input{margin:16px 0;width:100%}.login .primary{width:100%}
+.status{max-width:1100px;margin:12px auto 0;padding:0 18px;min-height:22px;font-size:13px;color:var(--mut);white-space:pre-wrap}.status.error{color:var(--red)}
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:22px}.pagehead{margin-bottom:23px}
+.toolbar{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}.toolbar input{max-width:330px}.toolbar select{width:145px}
+input:not([type=checkbox]),select,textarea{border:1px solid #d6dbe3;border-radius:5px;background:#fff;padding:9px 11px;width:100%;color:var(--ink);min-width:0}
+input:focus,textarea:focus,select:focus{outline:2px solid #cbd8f4;outline-offset:1px}input[type=checkbox]{accent-color:var(--red)}textarea{resize:vertical;min-height:84px}
+.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-size:13px}th,td{padding:15px 16px;border-bottom:1px solid #edf0f3;vertical-align:middle}
+th{color:#697281;background:#f8f9fb;font-weight:500;white-space:nowrap}tr:last-child td{border-bottom:0}tbody tr.data-row{cursor:pointer}tbody tr.data-row:hover{background:#f8fafc}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;color:#697281}.pill:before{content:'';width:7px;height:7px;border-radius:50%;background:#a4aab3}
+.pill.on{color:var(--green)}.pill.on:before{background:var(--green)}.app{display:grid;place-items:center;width:37px;height:37px;background:var(--red-soft);color:#af252b;font-weight:700;border-radius:7px;flex:none}
+.row{display:flex;align-items:center;gap:10px}.sub{margin-top:4px;color:var(--mut);font-size:12px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.field{display:grid;gap:6px;min-width:0}.field>label{font-weight:500;font-size:13px}.req:after{content:' *';color:var(--red)}.span2{grid-column:1/-1}
+.editgrid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}.stack{display:grid;gap:16px}
+.sectionhead{margin-bottom:18px;display:flex;align-items:baseline;justify-content:space-between;gap:10px}.sectionhead span{font-size:12px;color:var(--mut)}
+.region{border:1px solid var(--line);border-radius:6px;padding:14px;margin-top:10px}.regiongrid{display:grid;grid-template-columns:170px minmax(0,1fr) auto;gap:9px;align-items:end}
+.note{background:#f6f8fa;padding:11px 13px;border-radius:5px;color:#65707e;font-size:12px;margin-top:12px;overflow-wrap:anywhere}.note.ok{background:var(--green-soft);color:#276649}.note.bad{background:#fff2f2;color:#9b2027}
+.region-actions{display:flex;align-items:center;gap:5px;margin-top:10px;flex-wrap:wrap}.preview{position:sticky;top:18px}.preview .card{padding:17px}
+.previewbox{border:1px solid var(--line);border-radius:7px;padding:14px;margin:12px 0 18px}.previewbox p{font-size:12px;color:#697281;white-space:pre-wrap;overflow-wrap:anywhere}
+.actions{position:sticky;bottom:0;background:#fff;border:1px solid var(--line);border-radius:7px;padding:15px 20px;display:flex;align-items:center;gap:10px;z-index:2}
+.empty{padding:56px;text-align:center;color:var(--mut)}.hide{display:none!important}.toast{position:fixed;right:24px;top:75px;background:#fff;border:1px solid var(--line);box-shadow:0 6px 24px #0002;padding:12px 18px;border-radius:5px;display:none;z-index:80;max-width:440px}
+.toast.show{display:block}.toast.error{border-color:#efc4c7;color:#9b2027}.modalback{position:fixed;inset:0;background:#1b243755;display:grid;place-items:center;z-index:90;padding:20px}
+.modal{background:#fff;border-radius:8px;max-width:620px;width:100%;padding:24px;box-shadow:0 15px 50px #0003;max-height:85vh;overflow:auto}
+.modal .modal-actions{justify-content:flex-end;margin-top:22px}.modal-copy{display:grid;gap:8px;margin-top:14px}.modal-copy .copyrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+details{margin-top:9px}summary{cursor:pointer;color:#53647a;font-size:12px}.schema td,.schema th{padding:6px 8px;font-size:11px;overflow-wrap:anywhere}.schema{table-layout:fixed}
+.badge{display:inline-flex;padding:2px 8px;border-radius:999px;background:#eef1f5;font-size:11px}.busy{animation:pulse 1s ease-in-out infinite}@keyframes pulse{50%{opacity:.55}}
+@media(max-width:1050px){.editgrid{grid-template-columns:1fr}.preview{position:static}.frame{grid-template-columns:158px 1fr}.content{padding:20px}.regiongrid{grid-template-columns:1fr}}
+@media(max-width:650px){.frame{display:block}aside{display:none}.top{padding:0 12px}.brand{font-size:15px}.grid{grid-template-columns:1fr}.span2{grid-column:auto}.toolbar{flex-wrap:wrap}.content{padding:14px}.actions{flex-wrap:wrap}.top .small{display:none}}
 </style>
 </head>
 <body>
-<header id="topbar">
-  <div class="brand">解决方案实践 · 运营后台</div>
-  <div id="who"></div>
+<header class="top">
+  <div class="brand"><span class="mark">◇</span>解决方案实践</div>
+  <span class="top-divider">|</span><b>运营后台</b><span class="grow"></span>
+  <button id="developer-mode" class="dev-entry hide" type="button">开发模式入口</button>
+  <a id="catalog-preview" class="link hide" href="http://127.0.0.1:5000/" target="_blank" rel="noopener noreferrer">预览用户端 ↗</a>
+  <span id="who" class="small muted"></span>
+  <button id="logout" class="link hide" type="button">退出</button>
 </header>
 
-<section id="signin">
-  <h1>运营后台登录</h1>
-  <input id="username" type="hidden" value="admin">
-  <label><span>管理员密码</span><input id="password" type="password" autocomplete="current-password"></label>
-  <div class="actions"><button class="primary" id="login" type="button">登录</button></div>
+<section id="signin" class="login">
+  <div class="card">
+    <h1>运营后台登录</h1>
+    <p class="muted">使用管理员密码登录</p>
+    <input id="username" type="hidden" value="admin">
+    <input id="password" type="password" autocomplete="current-password" aria-label="管理员密码" placeholder="请输入管理员密码">
+    <button class="primary" id="login" type="button">登录</button>
+  </div>
 </section>
 
-<p class="status" id="status" role="status" aria-live="polite"></p>
-
-<div id="app" hidden>
-  <nav id="sidenav">
-    <button data-view="assets">方案管理</button>
-    <button data-view="publish">发布中心</button>
-    <button data-view="experience">用户端体验</button>
-  </nav>
-  <main id="main"></main>
+<p id="status" class="status" role="status" aria-live="polite"></p>
+<div id="app" class="frame" hidden>
+  <aside id="sidenav">
+    <div class="small muted" style="padding:0 12px 12px">运营管理</div>
+    <button class="nav" type="button" data-view="assets">▤　方案管理</button>
+  </aside>
+  <main id="main" class="content" aria-live="polite"></main>
 </div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="modal" class="modalback hide" role="dialog" aria-modal="true" aria-labelledby="modal-title"></div>
 
 <script>
 const byId = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-
-const GROUPS = [
-  ['basic', '基础信息'],
-  ['arch', '架构与模板'],
-  ['resource', '资源配置'],
-  ['ai', 'AI 与 Skills'],
-  ['delivery', '交付与运维'],
-  ['release', '发布设置'],
-];
-const FIELDS = [
-  { k:'id', label:'Solution ID', group:'basic' },
-  { k:'version', label:'版本', group:'basic' },
-  { k:'name', label:'方案名称', group:'basic' },
-  { k:'app', label:'应用名称', group:'basic' },
-  { k:'category', label:'场景分类', group:'basic' },
-  { k:'owner', label:'负责人', group:'basic' },
-  { k:'visibility', label:'渠道可见性', group:'basic', kind:'select', options:[['internal_test','internal_test（内测）'],['public','public（公开）']] },
-  { k:'recommended', label:'首页推荐', group:'release', kind:'check' },
-  { k:'displayOrder', label:'展示顺序（数字越小越靠前）', group:'release' },
-  { k:'detailUrl', label:'详情页 HTTPS 地址', group:'basic', wide:true },
-  { k:'description', label:'方案说明', group:'basic', long:true },
-  { k:'templateUrl', label:'Terraform OBS HTTPS 地址', group:'arch', wide:true },
-  { k:'checksum', label:'模板 SHA-256', group:'arch' },
-  { k:'regions', label:'区域资产（JSON 数组，每项含 region / templateUrl / checksum）', group:'arch', json:true, long:true },
-  { k:'bom', label:'BOM 物料清单（JSON 数组）', group:'arch', json:true, long:true },
-  { k:'epsVar', label:'企业项目变量名（仅规划且无变量填 none）', group:'arch' },
-  { k:'output', label:'应用访问 Output（无地址填 none）', group:'arch' },
-  { k:'previewOnly', label:'仅规划预览', group:'arch', kind:'check' },
-  { k:'prompt', label:'预置 Prompt', group:'ai', long:true },
-  { k:'skill', label:'专属 Skill 内容', group:'ai', long:true },
-  { k:'delivery', label:'交付配置（JSON 对象：nodeMapping/stateMapping/healthCheck/exceptionPolicy/capability）', group:'delivery', json:true, long:true },
-  { k:'usage', label:'应用初始化说明', group:'delivery', long:true },
-  { k:'docs', label:'文档说明', group:'delivery', long:true },
-  { k:'changelog', label:'发布变更说明', group:'release', long:true },
-  { k:'entryParams', label:'入口参数说明', group:'release', long:true },
-];
-const JSON_DEFAULTS = {
-  bom: [],
-  regions: [],
-  delivery: { nodeMapping: [], stateMapping: {}, healthCheck: { enabled:false, type:'', urlTemplate:'' }, exceptionPolicy: {}, capability: { monitor:false, logs:false, resize:false, uninstall:false }, supportTicket: '' }
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const clone = (value) => JSON.parse(JSON.stringify(value));
+const REGIONS = {
+  'cn-north-4': '华北-北京四',
+  'cn-south-1': '华南-广州',
+  'cn-east-3': '华东-上海一',
+  'cn-east-2': '华东-上海二',
+  'cn-southwest-2': '西南-贵阳一',
+  'ap-southeast-1': '亚太-香港',
+  'ap-southeast-3': '亚太-新加坡'
 };
-const DEFAULTS = { version:'1.0.0', epsVar:'enterprise_project_id', output:'app_url', visibility:'internal_test', recommended:false, displayOrder:0, bom:[], delivery: JSON_DEFAULTS.delivery };
+const CATEGORIES = ['AI Agent', 'AI 应用开发', 'AI 基础设施', '数据与分析', '企业应用', '其他'];
 
-const state = { username:'', token:'', rows:[], activeId:null, view:'assets', tab:'basic', dirty:false, editingNew:false, editorSeed:{ values:DEFAULTS, clearId:false, bumpVersion:false }, experience:null };
-const controls = new Map();
+const state = {
+  username: 'admin',
+  token: '',
+  rows: [],
+  view: 'assets',
+  editor: null,
+  original: null,
+  dirty: false,
+  saving: false,
+  search: '',
+  statusFilter: ''
+};
+let toastTimer;
 
 function tell(message, error = false) {
   const el = byId('status');
-  el.textContent = message;
+  el.textContent = message || '';
   el.classList.toggle('error', error);
 }
+function toast(message, error = false) {
+  const el = byId('toast');
+  el.textContent = message;
+  el.classList.toggle('error', error);
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3500);
+}
+function showModal(title, body, buttons) {
+  const modal = byId('modal');
+  modal.classList.remove('hide');
+  modal.innerHTML = `<div class="modal"><h2 id="modal-title">${esc(title)}</h2><div style="margin-top:15px">${body}</div><div class="row modal-actions">${buttons.map((button, index) => `<button type="button" data-modal-action="${index}" class="${esc(button.className || '')}">${esc(button.label)}</button>`).join('')}</div></div>`;
+  modal.querySelectorAll('[data-modal-action]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const definition = buttons[Number(button.dataset.modalAction)];
+      if (definition?.onClick) await definition.onClick();
+      else closeModal();
+    });
+  });
+}
+function closeModal() {
+  byId('modal').classList.add('hide');
+  byId('modal').innerHTML = '';
+}
 async function api(route, body) {
-  const headers = { Authorization:'Basic ' + btoa(state.username + ':' + state.token) };
+  const headers = { Authorization: 'Basic ' + btoa(state.username + ':' + state.token) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const res = await fetch('/api/' + route, { method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  const result = await res.json();
-  if (!res.ok) throw new Error(result.error);
+  const response = await fetch('/api/' + route, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || '操作失败。');
   return result;
 }
-function rowOf(id) { return state.rows.find((r) => r.id === id); }
+async function run(fn) {
+  try {
+    const message = await fn();
+    if (message) tell(message);
+    return message;
+  } catch (error) {
+    tell(error.message, true);
+    toast(error.message, true);
+  }
+}
+function markDirty() {
+  state.dirty = true;
+}
+function confirmDiscard() {
+  return !state.dirty || confirm('当前修改尚未保存，确定离开并放弃这些修改吗？');
+}
+function rowData(row) {
+  return row?.draft || (row?.activeVersion ? row.releases?.[row.activeVersion] : null) || {};
+}
+function supportRegions(row) {
+  const candidates = [
+    rowData(row),
+    row?.activeVersion ? row.releases?.[row.activeVersion] : null,
+    ...Object.values(row?.releases || {})
+  ];
+  for (const data of candidates) {
+    const regions = Array.isArray(data?.regions) ? data.regions.map((item) => item.region).filter(Boolean) : [];
+    if (regions.length) return [...new Set(regions)];
+    if (typeof data?.region === 'string' && data.region) return [data.region];
+    const fromUrl = String(data?.templateUrl || '').match(/\b[a-z]{2}-[a-z]+-\d+\b/);
+    if (fromUrl) return [fromUrl[0]];
+  }
+  return [];
+}
 function statusOf(row) {
-  const s = row.draftStatus || 'draft';
-  if (row.activeVersion) return { key:'published', label:'已发布', cls:'published' };
-  if (Object.keys(row.releases || {}).length) return { key:'offline', label:'已下线', cls:'offline' };
-  if (['draft','pending','approved'].includes(s)) return { key:s, label:{draft:'草稿',pending:'待审',approved:'已通过'}[s], cls:s };
-  return { key:'draft', label:'草稿', cls:'draft' };
+  if (row?.activeVersion) return { key:'published', label:'已上线', className:'on' };
+  if (Object.keys(row?.releases || {}).length) return { key:'offline', label:'已下线', className:'' };
+  return { key:'draft', label:'草稿', className:'' };
 }
-const fmt = (iso) => iso ? new Date(iso).toLocaleString('zh-CN', { hour12:false }) : '—';
-
-function guardLeaving(fn) {
-  if (state.dirty && !confirm('当前编辑有未保存改动，确定离开并丢弃吗？')) return;
+function formatTime(iso) {
+  return iso ? new Date(iso).toLocaleString('zh-CN', { hour12:false }) : '—';
+}
+function regionLabel(region) {
+  return REGIONS[region] || region;
+}
+function templateSummaryFromRelease(row, region) {
+  const versions = Object.keys(row?.releases || {});
+  for (const version of versions.sort().reverse()) {
+    const release = row.releases[version];
+    const artifact = release?.regionArtifacts?.[region.region] ||
+      (release?.checksum === region.expectedChecksum ? release : null);
+    if (!artifact || ((artifact.checksum || release?.checksum) !== region.expectedChecksum)) continue;
+    return {
+      region: region.region,
+      templateName: String(artifact.templateUrl || '').split('/').pop(),
+      variables: Object.entries(artifact.schema || {}).map(([name, field]) => ({
+        name,
+        label: field.label || name,
+        type: field.type || (field.options ? 'select' : 'text'),
+        sensitive: field.type === 'secret',
+        required: field.required === true,
+        defaultValue: field.type === 'secret' ? null : field.default,
+        constraints: field.options ? field.options.join(' / ') : field.pattern || ''
+      })),
+      resources: (artifact.plan?.resources || []).map(({ address, type }) => ({ address, type })),
+      outputs: artifact.plan?.outputs || [],
+      selectedOutput: artifact.output || 'none'
+    };
+  }
+  return null;
+}
+function emptyRegion() {
+  const used = new Set((state.editor?.regions || []).map((region) => region.region));
+  const region = Object.keys(REGIONS).find((item) => !used.has(item)) || 'cn-north-4';
+  return { region, templateUrl:'', templateName:'', templateBytes:null, expectedChecksum:'', summary:null, error:'', loading:false };
+}
+function editorFromRow(row) {
+  const data = rowData(row);
+  const regions = (data.regions || []).map((region) => {
+    const base = {
+      region: region.region,
+      templateUrl: region.templateUrl || data.templateUrl || '',
+      templateName: String(region.templateUrl || data.templateUrl || '').split('/').pop(),
+      templateBytes: null,
+      expectedChecksum: region.checksum || data.checksum || '',
+      summary: null,
+      error: '',
+      loading: false
+    };
+    base.summary = templateSummaryFromRelease(row, base);
+    return base;
+  });
+  if (!regions.length && data.templateUrl) {
+    const base = {
+      region: supportRegions(row)[0] || data.region || 'cn-north-4',
+      templateUrl: data.templateUrl,
+      templateName: String(data.templateUrl).split('/').pop(),
+      templateBytes: null,
+      expectedChecksum: data.checksum || '',
+      summary: null,
+      error: '',
+      loading: false
+    };
+    base.summary = templateSummaryFromRelease(row, base);
+    regions.push(base);
+  }
+  return {
+    id: row?.id || '',
+    revision: row?.revision ?? null,
+    name: data.name || '',
+    category: data.category || CATEGORIES[0],
+    description: data.description || '',
+    detailUrl: data.detailUrl || '',
+    prompt: data.prompt || data.presetPrompts?.find?.((item) => item.id === 'start')?.prompt || '',
+    recommended: data.recommended === true,
+    displayOrder: data.displayOrder ?? (state.rows.length + 1),
+    regions: regions.length ? regions : [emptyRegion()]
+  };
+}
+function blankEditor() {
+  const editor = {
+    id:'', revision:null, name:'', category:CATEGORIES[0], description:'', detailUrl:'', prompt:'',
+    recommended:true, displayOrder:state.rows.length + 1, regions:[]
+  };
+  state.editor = editor;
+  editor.regions.push(emptyRegion());
+  return editor;
+}
+function setEditor(editor) {
+  state.editor = clone(editor);
+  state.original = editor.id || null;
   state.dirty = false;
-  fn();
-}
-function markDirty() { state.dirty = true; }
-
-/* ---------- render: shell ---------- */
-function navButtons() {
-  return [...document.querySelectorAll('#sidenav button[data-view]')];
-}
-function renderShell() {
-  byId('who').textContent = '管理员已登录 · 单一管理密码';
-  navButtons().forEach((b) => b.classList.toggle('on', b.dataset.view === state.view));
+  state.view = 'editor';
+  render();
 }
 
-/* ---------- render: solution assets (list + editor) ---------- */
-function renderAssets() {
-  byId('main').innerHTML = `
-    <h1 class="page-title">方案资产</h1>
-    <p class="page-sub">注册、编辑、校验方案资产，并查看草稿元数据。线上版本只读，通过新草稿迭代。</p>
-    <div class="card">
-      <h3>轻量注册</h3>
-      <div class="grid two">
-        <label><span>方案名称</span><input id="light-name" maxlength="160" placeholder="例如 DeepSeek Harness 部署"></label>
-        <label><span>预置提示词</span><textarea id="light-prompt" rows="4" maxlength="1000" placeholder="说明方案用途、配置流程和部署方式"></textarea></label>
-        <label><span>Terraform 模板</span><input id="light-template" type="file" accept=".tf,.tf.json,.zip"></label>
-      </div>
-      <div class="actions light-actions"><button class="primary" id="light-submit" type="button">注册并发布</button></div>
-    </div>
-    <div class="card">
-      <div class="toolbar">
-        <input id="q" placeholder="搜索名称或 Solution ID">
-        <select id="f-cat"><option value="">全部分类</option></select>
-        <select id="f-status"><option value="">全部状态</option><option value="draft">草稿</option><option value="pending">待审</option><option value="approved">已通过</option><option value="published">已发布</option><option value="offline">已下线</option></select>
-        <input id="f-owner" placeholder="负责人">
-          <button id="btn-new">高级注册</button>
-      </div>
-      <div id="asset-table"></div>
-    </div>
-    <div class="card" id="editor-card" hidden></div>
-  `;
-  const cats = [...new Set(state.rows.map((r) => r.draft?.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hans-CN'));
-  const catSel = byId('f-cat');
-  for (const c of cats) catSel.append(new Option(c, c));
-  byId('q').addEventListener('input', renderAssetTable);
-  byId('f-cat').addEventListener('change', renderAssetTable);
-  byId('f-status').addEventListener('change', renderAssetTable);
-  byId('f-owner').addEventListener('input', renderAssetTable);
-  byId('btn-new').addEventListener('click', () => guardLeaving(() => startEditor(null)));
-  byId('light-submit').addEventListener('click', run(async () => {
-    const name = byId('light-name').value.trim();
-    const prompt = byId('light-prompt').value.trim();
-    const file = byId('light-template').files?.[0];
-    if (!name) throw new Error('请填写方案名称。');
-    if (!prompt) throw new Error('请填写预置提示词。');
-    if (!file) throw new Error('请选择 Terraform 模板文件。');
-    const contentBase64 = await fileBase64(file);
-    const result = await api('register', { name, prompt, template: { name: file.name, contentBase64 } });
-    await load();
-    state.activeId = result.id;
-    state.editingNew = false;
-    renderAssets();
-    return `${result.draft?.name || result.id} 已注册并发布（${result.activeVersion}）。`;
-  }));
-  renderAssetTable();
-  renderEditor();
-}
-
-function fileBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-    reader.onerror = () => reject(new Error('模板文件读取失败，请重新选择。'));
-    reader.readAsDataURL(file);
-  });
-}
-
-function renderAssetTable() {
-  const q = (byId('q')?.value || '').toLowerCase();
-  const cat = byId('f-cat')?.value || '';
-  const st = byId('f-status')?.value || '';
-  const owner = (byId('f-owner')?.value || '').trim().toLowerCase();
-  const matched = state.rows.filter((r) => {
-    const d = r.draft || {};
-    if (q && !((r.id||'') + ' ' + (d.name||'')).toLowerCase().includes(q)) return false;
-    if (cat && (d.category||'') !== cat) return false;
-    if (st && statusOf(r).key !== st) return false;
-    if (owner && !(d.owner||'').toLowerCase().includes(owner)) return false;
-    return true;
-  });
-  const wrap = byId('asset-table');
-  if (!state.rows.length) { wrap.innerHTML = '<div class="empty">暂无方案。点击「注册新方案」开始接入。</div>'; return; }
-  if (!matched.length) { wrap.innerHTML = '<div class="empty">无匹配项，请调整搜索/筛选。</div>'; return; }
-  wrap.innerHTML = '<table><thead><tr><th>方案</th><th>负责人</th><th>草稿版本</th><th>线上版本</th><th>状态</th><th>更新时间</th><th></th></tr></thead><tbody>' +
-    matched.map((r) => {
-      const d = r.draft || {};
-      const st = statusOf(r);
-      const online = r.activeVersion || (Object.keys(r.releases||{}).length ? '已下线' : '—');
-      return `<tr data-id="${esc(r.id)}" class="${r.id === state.activeId ? 'sel' : ''}">
-        <td><div class="name">${esc(d.name || r.id)}</div><div class="id">${esc(r.id)}</div></td>
-        <td>${esc(d.owner || '—')}</td>
-        <td>${esc(d.version || '—')}</td>
-        <td>${esc(online)}</td>
-        <td><span class="pill ${st.cls}">${st.label}</span></td>
-        <td>${esc(fmt(r.updatedAt))}</td>
-        <td><div class="row-actions"><button class="small" data-act="copy">复制为新草稿</button><button class="small" data-act="versions">版本</button></div></td>
-      </tr>`;
-    }).join('') + '</tbody></table>';
-  wrap.querySelectorAll('tr[data-id]').forEach((tr) => {
-    tr.addEventListener('click', (e) => {
-      if (e.target.closest('button')) return;
-      guardLeaving(() => startEditor(tr.dataset.id, false));
-    });
-    tr.querySelector('[data-act="copy"]').addEventListener('click', () => guardLeaving(() => { state.activeId = tr.dataset.id; startEditor(tr.dataset.id, true); }));
-    tr.querySelector('[data-act="versions"]').addEventListener('click', () => { state.activeId = tr.dataset.id; openVersions(tr.dataset.id); });
-  });
-}
-
-/* ---------- editor ---------- */
-function buildControls() {
-  controls.clear();
-  for (const g of GROUPS) {
-    const tab = document.createElement('div');
-    tab.className = 'tab-pane';
-    tab.dataset.tab = g[0];
-    tab.hidden = g[0] !== state.tab;
-    const grid = document.createElement('div');
-    grid.className = 'grid two';
-    for (const f of FIELDS.filter((x) => x.group === g[0])) {
-      const label = document.createElement('label');
-      if (f.wide) label.style.gridColumn = '1 / -1';
-      const cap = document.createElement('span');
-      cap.textContent = f.label;
-      label.append(cap);
-      let input;
-      if (f.kind === 'select') {
-        input = document.createElement('select');
-        for (const [v, l2] of f.options) { const o = document.createElement('option'); o.value = v; o.textContent = l2; input.append(o); }
-      } else {
-        input = document.createElement(f.long ? 'textarea' : 'input');
-        if (f.kind === 'check') input.type = 'checkbox';
-        if (f.long) input.rows = f.json ? 5 : 3;
-      }
-      input.dataset.field = f.k;
-      input.addEventListener('input', markDirty);
-      input.addEventListener('change', markDirty);
-      label.append(input);
-      grid.append(label);
-      controls.set(f.k, input);
-    }
-    tab.append(grid);
-    if (g[0] === 'resource') {
-      const preview = document.createElement('div');
-      preview.id = 'tf-schema-preview';
-      preview.className = 'card';
-      preview.innerHTML = '<h3>资源配置来自 Terraform 模板</h3><p class="muted">此页签不再手工维护参数白名单。填写模板地址和 SHA-256 后点击「校验资产」，系统会解析原生 variable、默认值、类型和 validation 并生成客户端配置表单。</p>';
-      tab.append(preview);
-    }
-    byId('editor-body').append(tab);
-  }
-}
-
-function startEditor(id, copy) {
-  tell('');
-  if (copy) {
-    state.activeId = null;
-    state.editingNew = true;
-    state.editorSeed = { values: rowOf(id)?.draft || {}, clearId:true, bumpVersion:true };
-  } else if (id) {
-    state.activeId = id;
-    state.editingNew = false;
-    state.editorSeed = { values: rowOf(id)?.draft || {}, clearId:false, bumpVersion:false };
-  } else {
-    state.activeId = null;
-    state.editingNew = true;
-    state.editorSeed = { values: DEFAULTS, clearId:false, bumpVersion:false };
-  }
-  state.tab = 'basic';
-  renderEditor();
-  renderAssetTable();
-}
-
-function populateEditor(values, { clearId, bumpVersion }) {
-  for (const [key, input] of controls) {
-    let v = values?.[key] ?? DEFAULTS[key];
-    if (key === 'id' && clearId) v = '';
-    if (key === 'version' && bumpVersion) v = bumpSemver(values?.version || DEFAULTS.version);
-    if (input.type === 'checkbox') input.checked = v === true;
-    else if (input.tagName === 'SELECT') input.value = v != null ? v : 'internal_test';
-    else if (JSON_DEFAULTS[key] !== undefined) input.value = JSON.stringify(v ?? JSON_DEFAULTS[key], null, 2);
-    else input.value = v ?? '';
-  }
-  controls.get('id').readOnly = !state.editingNew;
-}
-function bumpSemver(v) {
-  const m = String(v).match(/^(\d+)\.(\d+)\.(\d+)$/);
-  return m ? `${m[1]}.${m[2]}.${Number(m[3]) + 1}` : (v || '1.0.0');
-}
-
-function renderEditor() {
-  const card = byId('editor-card');
-  const row = state.activeId ? rowOf(state.activeId) : null;
-  const title = state.editingNew ? '注册 / 复制草稿' : (row ? ('编辑 ' + row.id) : '注册方案');
-  const st = row ? statusOf(row) : null;
-  const meta = row
-    ? `草稿状态：${st.label} · revision ${row.revision ?? 0} · 线上版本 ${row.activeVersion || '—'} · 测试记录 ${(row.testRecords||[]).length} 条`
-    : '新建草稿';
-  card.hidden = false;
-  card.innerHTML = `
-    <div class="editor-head">
-      <h2>${esc(title)}</h2>
-      <span class="muted">${esc(meta)}</span>
-    </div>
-    <div class="tabs">${GROUPS.map(([k,label]) => `<button type="button" data-tab="${k}" class="${k === state.tab ? 'on' : ''}">${label}</button>`).join('')}</div>
-    <div id="editor-body"></div>
-    <div class="actions">
-      <button id="btn-save">保存草稿</button>
-      <button id="btn-validate">校验资产</button>
-      <button id="btn-preview">查看草稿元数据</button>
-      <button id="btn-publish" class="primary">校验并发布</button>
-    </div>
-    <p class="hint">先保存草稿，再校验并发布。并发保存使用 revision 乐观锁。</p>
-  `;
-  buildControls();
-  populateEditor(row ? (row.draft || {}) : (state.editorSeed.values || DEFAULTS), row ? { clearId:false, bumpVersion:false } : state.editorSeed);
-
-  card.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
-    state.tab = b.dataset.tab;
-    card.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b));
-    card.querySelectorAll('.tab-pane').forEach((p) => p.hidden = p.dataset.tab !== state.tab);
-  }));
-  byId('btn-save').addEventListener('click', run(async () => {
-    const body = readDraft();
-    const saved = await api('save', { ...body, revision: row?.revision });
-    state.dirty = false;
-    await load();
-    state.activeId = saved.id; state.editingNew = false; state.tab = 'basic';
-    renderAssets();
-    return '草稿已保存。';
-  }));
-  byId('btn-validate').addEventListener('click', run(async () => {
-    const parsed = await api('validate', readDraft());
-    renderSchemaPreview(parsed);
-    const { plan } = parsed;
-    return 'Terraform 校验通过，发现 ' + plan.resources.length + ' 个资源。' + (plan.requiredVariables.length ? ' 待提供必填变量：' + plan.requiredVariables.join('、') : '');
-  }));
-  byId('btn-preview').addEventListener('click', run(async () => {
-    if (!row) throw new Error('请先保存草稿再预览。');
-    const snap = await api('preview-draft', { id: row.id });
-    return '隔离预览未接入，以下仅为草稿元数据：revision=' + snap.revision + '，checksum=' + (snap.checksum || '缺失') + '。这不是客户组件预览，也不产生测试通过记录；发布门禁保持阻断。';
-  }));
-  byId('btn-publish').addEventListener('click', run(async () => {
-    if (!row) throw new Error('请先保存草稿再发布。');
-    await api('publish', { id: row.id });
-    await load();
-    renderAssets();
-    return '资产校验通过，已发布。';
-  }));
-}
-
-function readDraft() {
-  const out = {};
-  for (const [key, input] of controls) {
-    if (input.type === 'checkbox') out[key] = input.checked;
-    else out[key] = input.value;
-  }
-  const currentRow = state.activeId ? rowOf(state.activeId) : null;
-  out.parameterOptions = {};
-  out.bom = safeJson(controls.get('bom').value, []);
-  out.regions = safeJson(controls.get('regions').value, []);
-  out.delivery = safeJson(controls.get('delivery').value, JSON_DEFAULTS.delivery);
-  return out;
-}
-function safeJson(text, fallback) {
-  try { return JSON.parse(text || ''); } catch { throw new Error('JSON 字段格式错误，请检查后重试。'); }
-}
-
-function renderSchemaPreview(parsed) {
-  const box = byId('tf-schema-preview');
-  if (!box || !parsed?.schema) return;
-  const rows = Object.entries(parsed.schema).map(([key, field]) => `
-    <tr>
-      <td>${esc(key)}</td>
-      <td>${esc(field.label || key)}</td>
-      <td>${esc(field.type || (field.options ? 'select' : 'text'))}</td>
-      <td>${esc(field.default ?? '')}</td>
-      <td>${esc(field.required ? '必填' : '可选')}</td>
-      <td>${esc(field.options ? field.options.join(' / ') : (field.pattern || ''))}</td>
-    </tr>`).join('');
-  box.innerHTML = `
-    <h3>资源配置来自 Terraform 模板</h3>
-    <p class="muted">以下字段由固定模板解析生成；保存草稿或发布不会修改模板，也不会新增手工参数。</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th>变量</th><th>显示名</th><th>类型</th><th>默认值</th><th>必填</th><th>约束 / 可选值</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="6">暂无可开放变量。</td></tr>'}</tbody>
-    </table></div>`;
-}
-
-/* ---------- render: publish management ---------- */
-function renderPublish() {
-  const row = state.activeId ? rowOf(state.activeId) : null;
-  byId('main').innerHTML = `
-    <h1 class="page-title">发布管理</h1>
-    <p class="page-sub">发布、下线、版本回退与入口生成。</p>
-    <div class="card">
-      <h3>选择方案</h3>
-      <select id="pub-sel"><option value="">请选择方案</option>${state.rows.map((r) => `<option value="${esc(r.id)}" ${r.id===state.activeId?'selected':''}>${esc((r.draft?.name||r.id))}（${esc(r.id)}）</option>`).join('')}</select>
-    </div>
-    <div id="pub-detail"></div>
-  `;
-  byId('pub-sel').addEventListener('change', () => { state.activeId = byId('pub-sel').value || null; renderPublish(); });
-  renderPublishDetail();
-}
-function renderPublishDetail() {
-  const wrap = byId('pub-detail');
-  const row = state.activeId ? rowOf(state.activeId) : null;
-  if (!row) { wrap.innerHTML = '<div class="empty">选择上方方案后查看发布流程。</div>'; return; }
-  const st = statusOf(row);
-  const releases = Object.keys(row.releases || {}).sort();
-  const tests = row.testRecords || [];
-  const links = row.entryLinks;
-  wrap.innerHTML = `
-    <div class="card">
-      <h3>当前状态</h3>
-      <p>草稿状态：<span class="pill ${st.cls}">${st.label}</span> · revision ${row.revision ?? 0} · 线上版本 <code>${esc(row.activeVersion || '—')}</code></p>
-      <div class="actions">
-        <button id="p-publish" class="primary" ${row.draft && !row.releases?.[row.draft.version]?'':'disabled'}>校验并发布</button>
-        <button id="p-offline" ${row.activeVersion?'':'disabled'}>下线</button>
-      </div>
-    </div>
-    <div class="card">
-      <h3>版本回退</h3>
-      ${releases.length ? `<div class="entry-line"><select id="p-rollback">${releases.map((v)=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select><button id="p-rollback-btn">回退到选中版本</button></div><p class="hint">回退只切换线上版本指针，不修改已发布快照、不释放客户资源。</p>` : '<p class="muted">暂无已发布版本。</p>'}
-    </div>
-    <div class="card">
-      <h3>客户入口</h3>
-      ${links ? `
-        <div class="entry-line"><input id="p-web" readonly value="${esc(links.web)}"><button id="p-copy-web">复制 Web 入口</button>${links.canPreviewWeb?`<a href="${esc(links.web)}" target="_blank" rel="noopener noreferrer"><button>预览</button></a>`:''}</div>
-        <div class="entry-line"><input id="p-desktop" readonly value="${esc(links.desktop)}"><button id="p-copy-desktop">复制桌面入口</button></div>`
-        : '<p class="muted">方案上线后生成受控入口。</p>'}
-    </div>
-    <div class="card">
-      <h3>版本列表</h3>
-      ${releases.length ? `<table><thead><tr><th>版本</th><th>摘要</th><th>线上</th></tr></thead><tbody>${releases.map((v)=>`<tr><td class="mono">${esc(v)}</td><td class="mono">${esc((row.releases[v].checksum||'').slice(0,16))}…</td><td>${v===row.activeVersion?'<span class="pill published">当前</span>':''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">暂无版本。</p>'}
-    </div>
-  `;
-  const runP = (fn) => async () => { try { tell(await fn()); } catch (e) { tell(e.message, true); } };
-  byId('p-publish').addEventListener('click', runP(async () => { await api('publish', { id: row.id }); await load(); renderPublish(); return '已发布上线。'; }));
-  byId('p-offline').addEventListener('click', runP(async () => { await api('offline', { id: row.id }); await load(); renderPublish(); return '已下线。'; }));
-  byId('p-rollback-btn')?.addEventListener('click', runP(async () => { const v = byId('p-rollback').value; await api('rollback', { id: row.id, version: v }); await load(); renderPublish(); return '已回退到 ' + v + '。'; }));
-  byId('p-copy-web')?.addEventListener('click', runP(async () => { await navigator.clipboard.writeText(links.web); return '已复制 Web 入口。'; }));
-  byId('p-copy-desktop')?.addEventListener('click', runP(async () => { await navigator.clipboard.writeText(links.desktop); return '已复制桌面入口。'; }));
-}
-
-/* ---------- render: system (audit + capability) ---------- */
-function renderSystem() {
-  const audits = state.rows.flatMap((r) => (r.audit||[]).map((a) => ({ id:r.id, ...a }))).sort((a,b) => (b.at||'').localeCompare(a.at||''));
-  byId('main').innerHTML = `
-    <h1 class="page-title">系统管理</h1>
-    <p class="page-sub">操作日志与公共能力登记。</p>
-    <div class="card">
-      <h3>操作日志</h3>
-      ${audits.length ? `<table><thead><tr><th>时间</th><th>方案</th><th>动作</th><th>操作者</th><th>版本</th></tr></thead><tbody>${audits.map((a)=>`<tr><td>${esc(fmt(a.at))}</td><td class="id">${esc(a.id)}</td><td>${esc(a.action)}</td><td>${esc(a.operator||'—')}</td><td class="mono">${esc(a.version||'—')}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">暂无操作记录。</div>'}
-    </div>
-    <div class="card">
-      <h3>公共能力登记</h3>
-      <div class="info">能力开关（监控 / 日志 / 升配 / 卸载）在各方案的「交付与运维」配置内登记。公共能力目录需后端能力注册接口接入后在此汇总，当前仅展示方案侧开关。</div>
-      <table><thead><tr><th>方案</th><th>监控</th><th>日志</th><th>升配</th><th>卸载</th></tr></thead><tbody>
-      ${state.rows.map((r)=>{ const c = r.draft?.delivery?.capability || {}; return `<tr><td class="id">${esc(r.id)}</td>${['monitor','logs','resize','uninstall'].map((k)=>`<td>${c[k]?'是':'否'}</td>`).join('')}</tr>`; }).join('')}
-      </tbody></table>
-    </div>
-  `;
-}
-
-/* ---------- version detail (modal-ish view) ---------- */
-function openVersions(id) {
-  const row = rowOf(id);
-  if (!row) return;
-  const releases = Object.keys(row.releases || {}).sort();
-  byId('main').innerHTML = `
-    <h1 class="page-title">版本详情 · ${esc(id)}</h1>
-    <p class="page-sub">不可变发布快照。线上版本 ${esc(row.activeVersion || '—')}。</p>
-    <div class="actions"><button id="back-assets">返回方案资产</button></div>
-    <div class="card">
-      ${releases.length ? `<table><thead><tr><th>版本</th><th>摘要（SHA-256）</th><th>状态</th></tr></thead><tbody>${releases.map((v)=>`<tr><td class="mono">${esc(v)}</td><td class="mono">${esc(row.releases[v].checksum||'—')}</td><td>${v===row.activeVersion?'<span class="pill published">线上</span>':'<span class="pill draft">历史</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">暂无发布版本。</div>'}
-    </div>
-  `;
-  byId('back-assets').addEventListener('click', () => { state.view = 'assets'; render(); });
-}
-
-/* ---------- navigation & bootstrap ---------- */
-async function renderExperience() {
-  const doc = await api('experience');
-  state.experience = doc;
-  if (state.view !== 'experience') return;
-  byId('main').innerHTML = `
-    <h1 class="page-title">用户端体验</h1>
-    <p class="page-sub">设置保存后刷新用户端即可生效。开关只控制界面展示，云操作仍受原有权限与审批约束。</p>
-    <div class="card">
-      <h3>界面入口</h3>
-      <label><input type="checkbox" id="exp-plugins" ${doc.config.showPlugins ? 'checked' : ''}> 显示插件入口</label><br>
-      <label><input type="checkbox" id="exp-automation" ${doc.config.showAutomation ? 'checked' : ''}> 显示自动化任务入口</label><br>
-      <label><input type="checkbox" id="exp-advanced" ${doc.config.showAdvancedSettings ? 'checked' : ''}> 显示进阶设置（通用设置与 Agent 预设始终显示）</label>
-    </div>
-    <div class="card">
-      <h3>全局回答提示词</h3>
-      <p class="hint">作用于解决方案实践会话，优先简洁回应；不改变真实工具结果和审批要求。最多 600 字。</p>
-      <textarea id="exp-prompt" maxlength="600" rows="6">${esc(doc.config.concisePrompt)}</textarea>
-      <div class="actions"><button class="primary" id="exp-save" type="button">保存设置</button><button id="exp-revert" type="button" ${doc.history.length ? '' : 'disabled'}>回退上个版本</button></div>
-      <p class="hint">当前版本 ${doc.revision} · 可回退 ${doc.history.length} 次</p>
-    </div>`;
-  byId('exp-save').addEventListener('click', run(async () => {
-    await api('experience', { revision:doc.revision, config: {
-      showPlugins:byId('exp-plugins').checked,
-      showAutomation:byId('exp-automation').checked,
-      showAdvancedSettings:byId('exp-advanced').checked,
-      concisePrompt:byId('exp-prompt').value
-    }});
-    await renderExperience();
-    return '用户端体验设置已保存。';
-  }));
-  byId('exp-revert').addEventListener('click', run(async () => {
-    await api('experience', { revision:doc.revision, restorePrevious:true });
-    await renderExperience();
-    return '已回退到上个版本。';
-  }));
-}
 function render() {
   renderShell();
-  if (state.view === 'assets') renderAssets();
-  else if (state.view === 'publish') renderPublish();
-  else if (state.view === 'system') renderSystem();
-  else if (state.view === 'experience') void renderExperience().catch((e) => tell(e.message, true));
+  if (state.view === 'editor') renderEditor();
+  else renderList();
 }
-function wireNav() {
-  document.querySelectorAll('#sidenav button[data-view]').forEach((b) => {
-    b.addEventListener('click', () => guardLeaving(() => { state.view = b.dataset.view; render(); }));
+function renderShell() {
+  byId('who').textContent = state.token ? '管理员已登录 · 单一管理密码' : '';
+  byId('developer-mode').classList.toggle('hide', !state.token);
+  byId('catalog-preview').classList.toggle('hide', !state.token);
+  byId('logout').classList.toggle('hide', !state.token);
+}
+function renderList() {
+  byId('main').innerHTML = `
+    <div class="between pagehead">
+      <div><h1>方案管理</h1><p class="muted">注册、更新及上下架解决方案。</p></div>
+      <div class="row"><button class="dev-entry" id="developer-mode-main" type="button">进入开发模式</button><button class="primary" id="new-plan" type="button">＋ 注册方案</button></div>
+    </div>
+    <div class="card" style="padding:0">
+      <div class="toolbar">
+        <input id="search" placeholder="搜索方案名称或 ID" value="${esc(state.search)}">
+        <select id="status-filter">
+          <option value="">全部状态</option>
+          <option value="published" ${state.statusFilter === 'published' ? 'selected' : ''}>已上线</option>
+          <option value="offline" ${state.statusFilter === 'offline' ? 'selected' : ''}>已下线</option>
+          <option value="draft" ${state.statusFilter === 'draft' ? 'selected' : ''}>草稿</option>
+        </select>
+        <span class="grow"></span><span id="count" class="small muted"></span>
+      </div>
+      <div class="tablewrap" id="rows"></div>
+    </div>`;
+  byId('new-plan').addEventListener('click', () => {
+    if (!confirmDiscard()) return;
+    setEditor(blankEditor());
+  });
+  byId('developer-mode-main').addEventListener('click', requestDeveloperMode);
+  byId('search').addEventListener('input', (event) => { state.search = event.target.value; drawRows(); });
+  byId('status-filter').addEventListener('change', (event) => { state.statusFilter = event.target.value; drawRows(); });
+  drawRows();
+}
+function filteredRows() {
+  const query = state.search.trim().toLowerCase();
+  return state.rows.filter((row) => {
+    const data = rowData(row);
+    if (state.statusFilter && statusOf(row).key !== state.statusFilter) return false;
+    return !query || `${data.name || ''} ${row.id}`.toLowerCase().includes(query);
+  }).sort((a, b) => {
+    const aa = rowData(a);
+    const bb = rowData(b);
+    return Number(aa.displayOrder ?? 9999) - Number(bb.displayOrder ?? 9999) || String(aa.name || a.id).localeCompare(String(bb.name || b.id), 'zh-CN');
+  });
+}
+function drawRows() {
+  const rows = filteredRows();
+  byId('count').textContent = `共 ${rows.length} 个方案`;
+  const container = byId('rows');
+  if (!rows.length) {
+    container.innerHTML = '<div class="empty">没有符合条件的方案</div>';
+    return;
+  }
+  container.innerHTML = `<table><thead><tr><th>方案名称及 ID</th><th>支持区域</th><th>首页推荐</th><th>方案状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>
+    ${rows.map((row) => {
+      const data = rowData(row);
+      const status = statusOf(row);
+      const regions = supportRegions(row).map(regionLabel).join('、') || '未配置';
+      return `<tr class="data-row" data-id="${esc(row.id)}">
+        <td><div class="row"><span class="app">${esc(String(data.name || row.id).slice(0, 1))}</span><div><b>${esc(data.name || row.id)}</b><div class="sub">${esc(row.id)} · ${esc(data.category || '未分类')}</div></div></div></td>
+        <td>${esc(regions)}</td><td>${data.recommended ? '是' : '否'}</td>
+        <td><span class="pill ${status.className}">${status.label}</span></td><td class="small muted">${esc(formatTime(row.updatedAt))}</td>
+        <td style="white-space:nowrap"><button class="link" type="button" data-act="edit">编辑</button>
+          ${status.key === 'published'
+            ? '<button class="link danger" type="button" data-act="offline">下架</button><button class="link" type="button" data-act="entry">部署入口</button>'
+            : '<button class="link" type="button" data-act="publish">发布</button><button class="link" type="button" data-act="entry" disabled>部署入口</button>'}
+        </td></tr>`;
+    }).join('')}
+  </tbody></table>`;
+  container.querySelectorAll('tr[data-id]').forEach((tr) => {
+    const id = tr.dataset.id;
+    tr.addEventListener('click', (event) => {
+      if (event.target.closest('button')) return;
+      if (!confirmDiscard()) return;
+      setEditor(editorFromRow(state.rows.find((row) => row.id === id)));
+    });
+    tr.querySelector('[data-act="edit"]').addEventListener('click', () => {
+      if (!confirmDiscard()) return;
+      setEditor(editorFromRow(state.rows.find((row) => row.id === id)));
+    });
+    tr.querySelector('[data-act="offline"]')?.addEventListener('click', () => confirmOffline(id));
+    tr.querySelector('[data-act="entry"]')?.addEventListener('click', () => showEntry(id));
+    tr.querySelector('[data-act="publish"]')?.addEventListener('click', () => {
+      if (!confirmDiscard()) return;
+      setEditor(editorFromRow(state.rows.find((row) => row.id === id)));
+      confirmPublish();
+    });
+  });
+}
+
+function field(label, key, options = {}) {
+  const value = state.editor[key] ?? '';
+  const required = options.required ? 'req' : '';
+  const wide = options.wide ? 'span2' : '';
+  const control = options.textarea
+    ? `<textarea id="field-${key}" rows="${options.rows || 4}" maxlength="${options.maxLength || 2500}" placeholder="${esc(options.placeholder || '')}">${esc(value)}</textarea>`
+    : options.select
+      ? `<select id="field-${key}">${options.select.map((item) => `<option value="${esc(item)}" ${String(value) === String(item) ? 'selected' : ''}>${esc(item)}</option>`).join('')}</select>`
+      : `<input id="field-${key}" maxlength="${options.maxLength || 2048}" value="${esc(value)}" placeholder="${esc(options.placeholder || '')}">`;
+  return `<div class="field ${wide}"><label class="${required}" for="field-${key}">${esc(label)}</label>${control}</div>`;
+}
+function renderEditor() {
+  const editor = state.editor;
+  byId('main').innerHTML = `
+    <button class="link" id="back" type="button" style="padding:0;margin-bottom:15px">← 返回方案管理</button>
+    <div class="pagehead">
+      <h1>${editor.id ? '编辑方案' : '注册方案'}</h1>
+      <p class="muted">填写方案信息、绑定各区域 Terraform 模板并设置用户预置提示词，即可发布。</p>
+    </div>
+    <div class="editgrid">
+      <div class="stack">
+        <section class="card">
+          <div class="sectionhead"><h2>基本信息</h2><span>用户端方案卡片</span></div>
+          <div class="grid">
+            ${field('方案名称', 'name', { required:true, placeholder:'例如 Dify 应用开发平台', maxLength:160 })}
+            ${field('方案分类', 'category', { select:CATEGORIES })}
+            ${field('方案简介', 'description', { required:true, wide:true, textarea:true, placeholder:'用一句话说明方案能做什么' })}
+            ${field('官网详情页地址', 'detailUrl', { wide:true, placeholder:'https://example.com/details（选填）' })}
+          </div>
+          ${editor.id ? `<p class="sub">系统 ID：<span class="mono">${esc(editor.id)}</span> · 版本由系统自动管理</p>` : '<p class="sub">Solution ID 与发布版本由系统自动生成</p>'}
+        </section>
+        <section class="card">
+          <div class="between">
+            <div><h2>部署模板</h2><p class="small muted">每个区域绑定一个 Terraform 模板；变量、资源和输出由系统自动解析。</p></div>
+            <button id="add-region" type="button">＋ 添加区域</button>
+          </div>
+          <div id="region-list"></div>
+        </section>
+        <section class="card">
+          <div class="sectionhead"><h2>AI 提示词</h2><span>用户点击方案卡片后自动填入对话框</span></div>
+          ${field('用户预置提示词', 'prompt', { required:true, textarea:true, rows:5, maxLength:1000, placeholder:'例如：帮我在华为云上部署这个方案，并引导我完成配置。' })}
+          <div class="row" style="margin-top:14px;flex-wrap:wrap">
+            <label style="font-weight:500"><input id="field-recommended" type="checkbox" ${editor.recommended ? 'checked' : ''}> 在新会话首页推荐</label>
+            <span class="grow"></span><label class="small muted" for="field-displayOrder">推荐顺序（数字越小越靠前）</label>
+            <input id="field-displayOrder" type="number" min="0" max="9999" style="width:82px" value="${esc(editor.displayOrder)}">
+          </div>
+        </section>
+        <div class="actions">
+          <span class="small muted grow">保存草稿不影响当前线上版本；直接发布立即更新用户端。</span>
+          <button id="save-draft" type="button" ${state.saving ? 'disabled' : ''}>保存草稿</button>
+          <button id="publish" class="primary" type="button" ${state.saving ? 'disabled' : ''}>直接发布</button>
+        </div>
+      </div>
+      <aside class="preview" style="padding:0;border:0;background:transparent"><div id="preview-card"></div></aside>
+    </div>`;
+  byId('back').addEventListener('click', () => {
+    if (!confirmDiscard()) return;
+    state.editor = null;
+    state.original = null;
+    state.dirty = false;
+    state.view = 'assets';
+    renderList();
+  });
+  for (const [id, key] of [['field-name','name'],['field-category','category'],['field-description','description'],['field-detailUrl','detailUrl'],['field-prompt','prompt']]) {
+    byId(id).addEventListener('input', (event) => { state.editor[key] = event.target.value; markDirty(); drawPreview(); });
+  }
+  byId('field-recommended').addEventListener('change', (event) => { state.editor.recommended = event.target.checked; markDirty(); drawPreview(); });
+  byId('field-displayOrder').addEventListener('input', (event) => { state.editor.displayOrder = Math.max(0, Math.min(9999, Number(event.target.value) || 0)); markDirty(); drawPreview(); });
+  byId('add-region').addEventListener('click', () => {
+    if (state.editor.regions.length >= Object.keys(REGIONS).length) return toast('已添加全部支持区域。', true);
+    state.editor.regions.push(emptyRegion());
+    markDirty();
+    drawRegions();
+    drawPreview();
+  });
+  byId('save-draft').addEventListener('click', () => saveSolution(false));
+  byId('publish').addEventListener('click', confirmPublish);
+  drawRegions();
+  drawPreview();
+  state.editor.regions.forEach((region, index) => {
+    if (!region.summary && region.templateUrl.startsWith('catalog://')) readTemplate(index);
+  });
+}
+function drawRegions() {
+  const container = byId('region-list');
+  if (!container) return;
+  container.innerHTML = state.editor.regions.map((region, index) => `
+    <div class="region" data-region-index="${index}">
+      <div class="regiongrid">
+        <div class="field"><label>部署区域</label><select data-region-field="region">${Object.entries(REGIONS).map(([value, label]) => `<option value="${esc(value)}" ${region.region === value ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></div>
+        <div class="field"><label>Terraform 模板地址（OBS / HTTP(S)）</label><input data-region-field="templateUrl" value="${esc(region.templateUrl)}" placeholder="粘贴模板地址，或导入 .tf / .tf.json / .zip"></div>
+        <button type="button" data-region-action="read" ${region.loading ? 'disabled' : ''}>${region.loading ? '读取中…' : '读取模板'}</button>
+      </div>
+      <div class="region-actions">
+        <input class="hide" type="file" data-region-file accept=".tf,.tf.json,.zip">
+        <button class="link" type="button" data-region-action="import">导入 Terraform 文件</button>
+        ${region.templateName ? `<span class="small muted">已选择：${esc(region.templateName)}</span>` : ''}
+        <span class="grow"></span><button class="link danger" type="button" data-region-action="remove" ${state.editor.regions.length <= 1 ? 'disabled' : ''}>删除区域</button>
+      </div>
+      <div class="region-result">${regionResultHTML(region)}</div>
+    </div>`).join('');
+  container.querySelectorAll('[data-region-index]').forEach((element) => {
+    const index = Number(element.dataset.regionIndex);
+    const region = state.editor.regions[index];
+    element.querySelector('[data-region-field="region"]').addEventListener('change', (event) => {
+      state.editor.regions[index] = { ...emptyRegion(), region:event.target.value };
+      markDirty();
+      drawRegions();
+      drawPreview();
+    });
+    element.querySelector('[data-region-field="templateUrl"]').addEventListener('input', (event) => {
+      region.templateUrl = event.target.value;
+      region.templateBytes = null;
+      region.expectedChecksum = '';
+      region.summary = null;
+      region.error = '';
+      markDirty();
+      element.querySelector('.region-result').innerHTML = regionResultHTML(region);
+      drawPreview();
+    });
+    element.querySelector('[data-region-action="read"]').addEventListener('click', () => readTemplate(index));
+    element.querySelector('[data-region-action="import"]').addEventListener('click', () => element.querySelector('[data-region-file]').click());
+    element.querySelector('[data-region-file]').addEventListener('change', (event) => importTemplateFile(index, event.target.files?.[0]));
+    element.querySelector('[data-region-action="remove"]').addEventListener('click', () => {
+      if (state.editor.regions.length <= 1) return;
+      state.editor.regions.splice(index, 1);
+      markDirty();
+      drawRegions();
+      drawPreview();
+    });
+  });
+}
+function regionResultHTML(region) {
+  if (region.loading) return '<div class="note busy">正在读取并解析 Terraform 模板…</div>';
+  if (region.error) return `<div class="note bad">${esc(region.error)}</div>`;
+  if (!region.summary) {
+    return region.templateUrl || region.templateBytes
+      ? '<div class="note">模板已填写，点击「读取模板」查看解析结果。</div>'
+      : '<div class="note">尚未读取模板</div>';
+  }
+  const summary = region.summary;
+  return `<div class="note ok"><b>✓ 模板已解析</b> · ${summary.variables.length} 个参数 / ${summary.resources.length} 项资源声明 / ${summary.outputs.length} 个输出
+    <details open><summary>查看解析结果（只读）</summary>
+      <div class="tablewrap"><table class="schema"><thead><tr><th>变量</th><th>类型</th><th>默认值</th><th>约束</th></tr></thead><tbody>
+        ${summary.variables.map((variable) => `<tr><td>${esc(variable.name)}${variable.required ? ' *' : ''}</td><td>${esc(variable.sensitive ? 'secret' : variable.type)}</td><td>${variable.sensitive || variable.defaultValue == null ? '不显示 / 未设置' : esc(String(variable.defaultValue))}</td><td>${esc(variable.constraints || '—')}</td></tr>`).join('') || '<tr><td colspan="4">无变量</td></tr>'}
+      </tbody></table></div>
+      <p><b>资源：</b>${esc(summary.resources.map((item) => item.address).join('、') || '无')}</p>
+      <p><b>Outputs：</b>${esc(summary.outputs.join('、') || '无')}</p>
+    </details></div>`;
+}
+async function readTemplate(index) {
+  const region = state.editor.regions[index];
+  if (!region) return;
+  if (!region.templateBytes && !region.templateUrl.trim()) return toast('请先输入 Terraform 模板地址或导入文件。', true);
+  region.loading = true;
+  region.error = '';
+  drawRegions();
+  try {
+    const summary = await api('read-template', regionRequest(region));
+    const current = state.editor.regions[index];
+    if (!current || current.region !== region.region) return;
+    current.summary = summary;
+    current.expectedChecksum = summary.checksum;
+    current.templateName = summary.templateName || current.templateName;
+    current.error = '';
+    markDirty();
+  } catch (error) {
+    region.error = error.message;
+  } finally {
+    region.loading = false;
+    drawRegions();
+    drawPreview();
+  }
+}
+async function importTemplateFile(index, file) {
+  if (!file) return;
+  if (!/\.(?:tf\.json|tf|zip)$/i.test(file.name)) return toast('请选择 tf、tf.json 或 zip 文件。', true);
+  if (file.size > 8 * 1024 * 1024) return toast('Terraform 模板不能超过 8 MB。', true);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const region = state.editor.regions[index];
+  region.templateName = file.name;
+  region.templateBytes = bytes;
+  region.templateUrl = '';
+  region.expectedChecksum = '';
+  region.summary = null;
+  region.error = '';
+  markDirty();
+  await readTemplate(index);
+}
+function regionRequest(region) {
+  const request = { region:region.region, templateUrl:region.templateBytes ? undefined : region.templateUrl.trim() };
+  if (region.templateBytes) {
+    request.template = { name:region.templateName, contentBase64:bytesToBase64(region.templateBytes) };
+  }
+  return request;
+}
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
+  }
+  return btoa(binary);
+}
+function drawPreview() {
+  const box = byId('preview-card');
+  if (!box) return;
+  const editor = state.editor;
+  const readyRegions = editor.regions.filter((region) => region.summary).map((region) => regionLabel(region.region));
+  const configuredRegions = editor.regions.map((region) => regionLabel(region.region));
+  const currentStatus = state.original ? statusOf(state.rows.find((row) => row.id === state.original)) : { label:'草稿' };
+  const duplicateOrders = editor.recommended ? state.rows.filter((row) => {
+    if (row.id === state.original) return false;
+    const data = rowData(row);
+    return row.activeVersion && data.recommended === true && Number(data.displayOrder) === Number(editor.displayOrder);
+  }).map((row) => rowData(row).name || row.id) : [];
+  box.innerHTML = `<div class="card"><h2>用户端预览</h2><p class="sub">方案卡片 · ${esc(currentStatus.label)}</p>
+    <div class="previewbox"><div class="row"><span class="app">${esc((editor.name || '◇').slice(0, 1))}</span><div><b>${esc(editor.name || '方案名称')}</b><div class="sub">${esc(editor.category || '方案分类')}</div></div></div>
+      <p>${esc(editor.description || '方案简介')}</p><div class="between sub"><span>${esc(configuredRegions.join('、') || '尚未配置区域')}</span><span style="color:var(--blue)">开始部署 →</span></div></div>
+    <p class="sub">预置提示词</p><div class="note" style="white-space:pre-wrap">${esc(editor.prompt || '尚未填写')}</div>
+    <p class="sub">已解析区域：${esc(readyRegions.join('、') || '尚未读取')}</p>
+    <p class="sub">首页推荐：${editor.recommended ? `开启 · 顺序 ${esc(editor.displayOrder)}` : '关闭'}</p>
+    ${duplicateOrders.length ? `<div class="note bad">推荐顺序与 ${esc(duplicateOrders.join('、'))} 相同。数字越小越靠前；同值条目按最近发布时间排序，建议设置为唯一值。</div>` : ''}</div>`;
+}
+function solutionPayload() {
+  return {
+    id:state.editor.id || undefined,
+    revision:state.editor.revision ?? undefined,
+    name:state.editor.name.trim(),
+    category:state.editor.category,
+    description:state.editor.description.trim(),
+    detailUrl:state.editor.detailUrl.trim() || undefined,
+    prompt:state.editor.prompt.trim(),
+    recommended:state.editor.recommended,
+    displayOrder:Number(state.editor.displayOrder) || 0,
+    regions:state.editor.regions.map((region) => {
+      const request = {
+        region:region.region,
+        templateUrl:region.templateBytes ? undefined : region.templateUrl.trim(),
+        expectedChecksum:region.expectedChecksum || undefined
+      };
+      if (region.templateBytes) request.template = { name:region.templateName, contentBase64:bytesToBase64(region.templateBytes) };
+      return request;
+    })
+  };
+}
+function validateEditor() {
+  if (!state.editor.name.trim()) throw new Error('请填写方案名称。');
+  if (!state.editor.description.trim()) throw new Error('请填写方案简介。');
+  if (!state.editor.prompt.trim()) throw new Error('请填写用户预置提示词。');
+  if (!state.editor.regions.length) throw new Error('请至少添加一个部署区域。');
+  if (new Set(state.editor.regions.map((region) => region.region)).size !== state.editor.regions.length) throw new Error('部署区域不能重复。');
+  for (const region of state.editor.regions) {
+    if (!region.summary) throw new Error(`请读取并解析区域 ${regionLabel(region.region)} 的 Terraform 模板。`);
+  }
+}
+async function saveSolution(publish) {
+  if (state.saving) return;
+  await run(async () => {
+    try {
+      validateEditor();
+    } catch (error) {
+      toast(error.message, true);
+      throw error;
+    }
+    state.saving = true;
+    renderEditor();
+    try {
+      const result = await api(publish ? 'light/publish' : 'light/save', solutionPayload());
+      await load();
+      state.dirty = false;
+      if (publish) {
+        state.editor = null;
+        state.original = null;
+        state.view = 'assets';
+        renderList();
+        toast('发布成功，用户端已更新。');
+        return `方案「${rowData(result).name}」已发布。`;
+      }
+      const summaries = Object.fromEntries(state.editor.regions.map((region) => [region.region, region.summary]));
+      const savedRow = state.rows.find((row) => row.id === result.id) || result;
+      state.editor = editorFromRow(savedRow);
+      state.editor.regions.forEach((region) => { region.summary = summaries[region.region] || region.summary; });
+      state.original = result.id;
+      renderEditor();
+      toast('草稿已保存，线上版本保持不变。');
+      return '草稿已保存。';
+    } finally {
+      state.saving = false;
+      if (state.view === 'editor') renderEditor();
+    }
+  });
+}
+function confirmPublish() {
+  run(async () => {
+    try { validateEditor(); } catch (error) { toast(error.message, true); throw error; }
+    showModal('确认发布方案', `<p>发布后将立即更新用户端方案卡片与新部署入口。</p><p class="small muted">已有客户实例、运维管理和已部署资源不受影响。</p>`, [
+      { label:'取消' },
+      { label:'确认发布', className:'primary', onClick:async () => { closeModal(); await saveSolution(true); } }
+    ]);
+    return '请确认发布。';
+  });
+}
+function confirmOffline(id) {
+  const row = state.rows.find((item) => item.id === id);
+  if (!row) return;
+  showModal('下架方案', `<p>确认下架「${esc(rowData(row).name || id)}」？</p><p class="small muted">下架后用户端不再提供新部署入口，已有实例及其运维管理保持可用。</p>`, [
+    { label:'取消' },
+    { label:'确认下架', className:'primary', onClick:() => { closeModal(); run(async () => { await api('offline', { id }); await load(); renderList(); toast('方案已下架。'); return '方案已下架，已有实例不受影响。'; }); } }
+  ]);
+}
+function showEntry(id) {
+  const row = state.rows.find((item) => item.id === id);
+  if (!row?.entryLinks) return toast('方案上线后才可获取部署入口。', true);
+  const links = row.entryLinks.regionLinks?.length ? row.entryLinks.regionLinks : [{ region:'', web:row.entryLinks.web }];
+  showModal('方案部署入口', `<p class="small muted">用户通过下面的受控入口进入该方案。</p><div class="modal-copy">${links.map((link) => `<div class="copyrow"><input readonly class="mono" value="${esc(link.web)}" aria-label="${esc(regionLabel(link.region))}部署入口"><button type="button" data-copy="${esc(link.web)}">复制</button></div>`).join('')}</div>`, [
+    { label:'关闭', className:'primary' }
+  ]);
+  byId('modal').querySelectorAll('[data-copy]').forEach((button) => button.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(button.dataset.copy); toast('部署入口已复制。'); }
+    catch { button.previousElementSibling?.select?.(); toast('复制失败，请手动复制已选中的地址。', true); }
+  }));
+}
+function requestDeveloperMode() {
+  run(async () => {
+    const session = await api('developer-mode', {});
+    showModal('开发模式', `
+      <p>开发模式会开放工作区、Agent 预设、权限、模型、插件、自动化入口和高级设置。</p>
+      <p class="small muted">该入口仅通过当前管理员会话生成，令牌在 8 小时后或浏览器会话结束时失效。</p>
+      <div class="note mono">${esc(session.url)}</div>`, [
+      { label:'取消' },
+      { label:'打开开发模式', className:'primary', onClick:() => {
+        window.open(session.url, '_blank', 'noopener,noreferrer');
+        closeModal();
+      } }
+    ]);
+    return '开发模式入口已生成。';
   });
 }
 async function load() {
   const result = await api('catalog');
-  state.rows = result.rows;
-}
-function run(fn) {
-  return async () => {
-    try { tell(await fn()); } catch (e) { tell(e.message, true); }
-  };
+  state.rows = Array.isArray(result.rows) ? result.rows : [];
 }
 
-byId('login').addEventListener('click', run(async () => {
-  state.username = byId('username').value.trim();
+byId('login').addEventListener('click', () => run(async () => {
+  state.username = byId('username').value.trim() || 'admin';
   state.token = byId('password').value;
   await load();
   byId('password').value = '';
   byId('signin').hidden = true;
   byId('app').hidden = false;
-  wireNav();
+  state.view = 'assets';
   render();
   return '登录成功。';
 }));
-byId('password').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); byId('login').click(); } });
-window.addEventListener('beforeunload', (e) => {
-  if (state.dirty) { e.preventDefault(); e.returnValue = ''; }
+byId('password').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') { event.preventDefault(); byId('login').click(); }
+});
+byId('logout').addEventListener('click', () => {
+  if (state.dirty && !confirm('当前修改尚未保存，确定退出吗？')) return;
+  state.token = '';
+  state.dirty = false;
+  byId('app').hidden = true;
+  byId('signin').hidden = false;
+  renderShell();
+  tell('');
+});
+byId('developer-mode').addEventListener('click', requestDeveloperMode);
+window.addEventListener('beforeunload', (event) => {
+  if (state.dirty) { event.preventDefault(); event.returnValue = ''; }
 });
 </script>
 </body>

@@ -8,11 +8,8 @@ test('live user journey: homepage to real deployment submission and reload' + (p
  page.on('pageerror',e=>note('pageerror',{message:e.message}));
  page.on('response',async r=>{if(!r.url().includes('/api/aiwb'))return;let a;try{a=r.request().postDataJSON()?.action;}catch{}a ||= new URL(r.url()).searchParams.get('action');if(!['rfs','stage','precheck','quote','entry'].includes(a))return;try{const j=await r.json();const item={action:a,http:r.status(),ok:j.ok,error:j.error?{code:j.error.code,message:j.error.message}:undefined,stage:j.view?.conversation?.stage};api.push(item);note('api',item);}catch{}});
  const shot=async name=>{await page.screenshot({path:info.outputPath(name+'.png'),fullPage:true,mask:[page.locator('input[type=password]')]});};
- await page.goto('/');
- const home=page.locator('[data-aiwb-home]');await expect(home.getByRole('button').filter({hasText:'DeepSeek Harness 部署'})).toBeVisible();
- const input=await page.locator('[contenteditable=true]').boundingBox(),cards=await home.boundingBox();expect(cards.y).toBeGreaterThan(input.y+input.height);await shot('01-home');results.push({case:'首页具体方案位于输入框下方',status:'PASS',evidence:'01-home.png'});
- await home.getByRole('button').filter({hasText:'DeepSeek Harness 部署'}).click();await home.getByRole('textbox').fill('仅用中文读取当前方案 overview，介绍方案用途和架构。不要询价、预检、部署，不要调用任何云写操作。后续操作由我在交付面板点击。');await home.getByRole('button',{name:'发送并开启会话'}).click();
- const panel=page.locator('.aiwb2').filter({has:page.locator('.aiwb2-steps')});await expect(panel).toBeVisible();await shot('02-solution-bound');results.push({case:'卡片开启独立绑定方案会话',status:'PASS',evidence:'02-solution-bound.png'});
+ await page.goto('/?solution_id=deepseek-harness&version=1.0.1&region=cn-north-4&demo=true');await shot('01-native-entry');results.push({case:'原生页面通过已发布方案入口启动',status:'PASS',evidence:'01-native-entry.png'});
+ const panel=page.locator('.aiwb2').filter({has:page.locator('.aiwb2-steps')});await expect(panel).toBeVisible();await shot('02-solution-bound');results.push({case:'入口开启独立绑定方案的原生会话',status:'PASS',evidence:'02-solution-bound.png'});
  await panel.getByRole('button',{name:'下一步：资源选购',exact:true}).click();await expect(panel.getByRole('button',{name:'下一步：部署交付',exact:true})).toBeVisible();await shot('03-resource-selection');
  if(process.env.ACCEPTANCE_REAL_DEPLOY){
    const secret=panel.locator('input[type=password]');await expect(secret).toHaveCount(1);

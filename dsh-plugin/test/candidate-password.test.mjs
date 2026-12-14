@@ -41,3 +41,54 @@ test('DeepSeek Harness template exposes a sensitive ecs_password secret and ECS 
   assert.deepEqual([...Object.keys(parsed.schema)].sort(), [...catalogDraft.userVariables].sort());
   assert.deepEqual(parsed.plan.outputs, ['访问入口']);
 });
+
+test('native sensitive ecs_password with null or empty Terraform default is inferred as required', () => {
+  for (const defaultValue of ['null', '""']) {
+    const bytes = Buffer.from(`
+variable "ecs_password" {
+  type = string
+  sensitive = true
+  default = ${defaultValue}
+}
+resource "huaweicloud_compute_instance" "app" {
+  admin_pass = var.ecs_password
+}
+`);
+    const parsed = parseTemplate(
+      new URL('https://unit-test.obs.cn-north-4.myhuaweicloud.com/ecs-password.tf'),
+      bytes,
+      {
+        id: 'native-password',
+        epsVar: 'none',
+        output: 'none',
+        userVariables: ['ecs_password'],
+        previewOnly: false
+      }
+    );
+    assert.equal(parsed.schema.ecs_password.type, 'secret');
+    assert.equal(parsed.schema.ecs_password.required, true);
+    assert.equal(parsed.schema.ecs_password.default, '');
+    assert.equal(parsed.schema.ecs_password.minLength, 8);
+    assert.equal(parsed.schema.ecs_password.maxLength, 26);
+  }
+  assert.throws(() => parseTemplate(
+    new URL('https://unit-test.obs.cn-north-4.myhuaweicloud.com/ecs-password.tf'),
+    Buffer.from(`
+variable "ecs_password" {
+  type = string
+  sensitive = true
+  default = "plain-text-password"
+}
+resource "huaweicloud_compute_instance" "app" {
+  admin_pass = var.ecs_password
+}
+`),
+    {
+      id: 'native-password',
+      epsVar: 'none',
+      output: 'none',
+      userVariables: ['ecs_password'],
+      previewOnly: false
+    }
+  ), /不得携带明文默认值/);
+});

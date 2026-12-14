@@ -13,7 +13,7 @@ if (!entry.includes(permissionMarker)) throw new Error('Missing permission mode 
 const priceMarker = '/* INLINE_PRICE_PRESENTATION */';
 if (!entry.includes(priceMarker)) throw new Error('Missing price presentation marker');
 const consoleFactory = consoleSource.replace('export function createMySolutionsPanel', 'function createMySolutionsPanel');
-const planModelFactory = planModelSource.replace(/export function (buildPublishedPlanModel|formatPublishedOptionLabel|buildDeploymentCheckSummary)/g, 'function $1');
+const planModelFactory = planModelSource.replace(/export function (buildPublishedPlanModel|formatPublishedOptionLabel|formatPublishedOptionDisplay|buildDeploymentCheckSummary)/g, 'function $1');
 const permissionModeFactory = permissionModeSource
   .replace('export const PERMISSION_ROUTE', 'const PERMISSION_ROUTE')
   .replace('export async function readPermissionMode', 'async function readPermissionMode')

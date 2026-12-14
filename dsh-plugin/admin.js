@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createCatalog, defaultCatalogDir } from './catalog.js';
 import { runIsolatedDraftTest, verifyIsolatedTestAttestation } from './isolated-test.js';
 import { readExperience, saveExperience } from './experience-config.js';
+import { createDeveloperModeSession } from './developer-mode.js';
 import path from 'node:path';
 import os from 'node:os';
 
@@ -14,8 +15,11 @@ const adminUsername = process.env.SAC_ADMIN_USERNAME || 'admin';
 const adminPassword = process.env.SAC_ADMIN_PASSWORD || '1234';
 const adminPasswordDigest = createHash('sha256').update(`${adminUsername}:${adminPassword}`).digest();
 const experienceFile = process.env.SAC_EXPERIENCE_CONFIG || path.join(process.env.DSH_HOME || path.join(os.homedir(), '.aishell'), 'experience.json');
+const catalogDir = process.env.SAC_CATALOG_DIR || defaultCatalogDir();
+const developerModeFile = process.env.SAC_DEVELOPER_MODE_FILE ||
+  path.join(catalogDir, 'developer-mode.json');
 const catalog = createCatalog({
-  dir: process.env.SAC_CATALOG_DIR || defaultCatalogDir(),
+  dir: catalogDir,
   verifyTestAttestation: verifyIsolatedTestAttestation((draft) => catalog.validate(draft))
 });
 const page = await readFile(new URL('./admin.html', import.meta.url));
@@ -94,6 +98,36 @@ function templateBytesFromBody(template) {
   return Buffer.from(content, 'base64');
 }
 
+function lightRegionInput(region) {
+  if (!region || typeof region !== 'object' || Array.isArray(region)) throw new Error('部署区域配置无效。');
+  const input = {
+    region: region.region,
+    templateUrl: region.templateUrl,
+    expectedChecksum: region.expectedChecksum
+  };
+  if (region.template?.contentBase64) {
+    input.templateName = region.template.name;
+    input.templateBytes = templateBytesFromBody(region.template);
+  }
+  return input;
+}
+
+function lightSaveInput(body) {
+  if (!Array.isArray(body.regions)) throw new Error('请至少添加一个部署区域。');
+  return {
+    id: body.id,
+    revision: body.revision,
+    name: body.name,
+    category: body.category,
+    description: body.description,
+    detailUrl: body.detailUrl,
+    prompt: body.prompt,
+    recommended: body.recommended,
+    displayOrder: body.displayOrder,
+    regions: body.regions.map(lightRegionInput)
+  };
+}
+
 const htmlScript = page.toString('utf8').split('<script>')[1].split('</script>')[0];
 const scriptHash = createHash('sha256').update(htmlScript.replace(/\r\n?/g, '\n')).digest('base64');
 const server = createServer(async (request, response) => {
@@ -129,6 +163,15 @@ const server = createServer(async (request, response) => {
         const body = await jsonBody(request);
         return json(200, saveExperience(experienceFile, body));
       }
+      case '/api/developer-mode': {
+        await jsonBody(request);
+        const session = await createDeveloperModeSession(developerModeFile);
+        const origin = workbenchWebOrigin || 'http://127.0.0.1:5000';
+        return json(200, {
+          url: origin + '/#developer-mode=' + session.token,
+          expiresAt: session.expiresAt
+        });
+      }
       case '/api/register': {
         const body = await jsonBody(request);
         const result = await catalog.registerLight({
@@ -137,6 +180,23 @@ const server = createServer(async (request, response) => {
           templateName: body.template?.name,
           templateBytes: templateBytesFromBody(body.template)
         });
+        return json(200, withEntryLinks(result));
+      }
+      case '/api/read-template': {
+        const body = await jsonBody(request);
+        const region = lightRegionInput(body);
+        const result = await catalog.inspectTemplate(region);
+        return json(200, result);
+      }
+      case '/api/light/save': {
+        const body = await jsonBody(request);
+        const result = await catalog.saveLight(lightSaveInput(body));
+        return json(200, withEntryLinks(result));
+      }
+      case '/api/light/publish': {
+        const body = await jsonBody(request);
+        const saved = await catalog.saveLight(lightSaveInput(body));
+        const result = await catalog.publish(saved.id, actor.operatorId);
         return json(200, withEntryLinks(result));
       }
       case '/api/save': {

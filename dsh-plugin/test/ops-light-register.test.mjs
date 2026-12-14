@@ -122,3 +122,89 @@ test('light registration requires name, prompt, and template bytes', async (t) =
   await assert.rejects(catalog.registerLight({ name: 'No prompt', templateName: 'main.tf', templateBytes: template }), /预置提示词/);
   await assert.rejects(catalog.registerLight({ name: 'No bytes', prompt: 'x', templateName: 'main.tf' }), /Terraform 模板文件/);
 });
+
+test('lite operator saves and publishes multiple regional templates with generated versions', async (t) => {
+  const catalog = await withCatalog(t);
+  const north = Buffer.from(template.toString().replace('ap-southeast-3', 'cn-north-4'));
+  const south = Buffer.from(template.toString().replace('ap-southeast-3', 'cn-south-1').replace('web_url', 'south_url'));
+  const saved = await catalog.saveLight({
+    name: '多区域轻量方案',
+    category: 'AI 基础设施',
+    description: '使用真实区域模板完成部署。',
+    prompt: '请引导我完成多区域方案部署。',
+    recommended: true,
+    displayOrder: 2,
+    regions: [
+      { region: 'cn-north-4', templateName: 'north.tf', templateBytes: north },
+      { region: 'cn-south-1', templateName: 'south.tf', templateBytes: south }
+    ]
+  });
+
+  assert.equal(saved.activeVersion, null);
+  assert.equal(saved.draftStatus, 'draft');
+  assert.equal(saved.draft.version, '1.0.0');
+  assert.equal(saved.draft.regions.length, 2);
+  assert.deepEqual(saved.draft.regions.map(({ region }) => region), ['cn-north-4', 'cn-south-1']);
+  assert.equal(saved.draft.category, 'AI 基础设施');
+  assert.equal(saved.draft.recommended, true);
+  assert.equal(saved.draft.displayOrder, 2);
+  assert.equal(saved.draft.regions[0].output, 'web_url');
+  assert.equal(saved.draft.regions[1].output, 'south_url');
+  assert.equal((await catalog.listPublished()).length, 0);
+
+  const published = await catalog.publish(saved.id, 'admin');
+  assert.equal(published.activeVersion, '1.0.0');
+  assert.equal((await catalog.listPublished())[0].regions.length, 2);
+
+  const nextDraft = await catalog.saveLight({
+    id: saved.id,
+    revision: published.revision,
+    name: saved.draft.name,
+    category: saved.draft.category,
+    description: saved.draft.description,
+    prompt: saved.draft.prompt,
+    recommended: saved.draft.recommended,
+    displayOrder: saved.draft.displayOrder,
+    regions: saved.draft.regions.map((region) => ({
+      region: region.region,
+      templateUrl: region.templateUrl,
+      expectedChecksum: region.checksum
+    }))
+  });
+  assert.equal(nextDraft.draft.version, '1.0.1');
+  assert.equal(nextDraft.activeVersion, '1.0.0');
+});
+
+test('published catalog uses recent update time as the stable tie breaker for duplicate display order', async (t) => {
+  const catalog = await withCatalog(t);
+  const base = {
+    category: 'AI 基础设施',
+    description: '推荐顺序并列回归。',
+    prompt: '请引导我部署当前方案。',
+    recommended: true,
+    displayOrder: 1,
+    regions: [{ region: 'ap-southeast-3', templateName: 'main.tf', templateBytes: template }]
+  };
+  const first = await catalog.saveLight({ ...base, name: '排序方案 A' });
+  await catalog.publish(first.id, 'admin');
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const second = await catalog.saveLight({ ...base, name: '排序方案 B' });
+  await catalog.publish(second.id, 'admin');
+  assert.deepEqual((await catalog.listPublished()).map(({ name }) => name), ['排序方案 B', '排序方案 A']);
+
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const edited = await catalog.saveLight({
+    ...base,
+    id: first.id,
+    revision: (await catalog.previewDraft(first.id)).revision,
+    name: first.draft.name,
+    description: '排序方案 A 最近更新。',
+    regions: first.draft.regions.map((region) => ({
+      region: region.region,
+      templateUrl: region.templateUrl,
+      expectedChecksum: region.checksum
+    }))
+  });
+  await catalog.publish(edited.id, 'admin');
+  assert.deepEqual((await catalog.listPublished()).map(({ name }) => name), ['排序方案 A', '排序方案 B']);
+});

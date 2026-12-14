@@ -207,6 +207,7 @@ async function main() {
   const entryWorkspacePath = path.join(stateDir, 'workspaces', 'solutions');
   const catalogDir = values['catalog-dir'] ? path.resolve(values['catalog-dir']) : path.join(stateDir, 'catalog');
   const experienceFile = path.join(stateDir, 'experience.json');
+  const developerModeFile = path.join(stateDir, 'developer-mode.json');
 
   const { executable, cli, preinstall } = install;
   const env = {
@@ -229,6 +230,7 @@ async function main() {
     config: {
       catalogDir,
       experienceFile,
+      developerModeFile,
       dataFile: path.join(stateDir, 'state.json'),
       eventsFile: path.join(stateDir, 'events.json'),
       entryWorkspacePath,
@@ -264,6 +266,7 @@ async function main() {
     SAC_ADMIN_PORT: values['admin-port'],
     SAC_CATALOG_DIR: catalogDir,
     SAC_EXPERIENCE_CONFIG: experienceFile,
+    SAC_DEVELOPER_MODE_FILE: developerModeFile,
     SAC_WORKBENCH_WEB_URL: `http://127.0.0.1:${values.port}`
   };
   const stopAdmin = startSupervisedChild({ label: 'sac-admin' }, () => spawn(process.execPath, [path.join(pluginDir, 'admin.js')], {

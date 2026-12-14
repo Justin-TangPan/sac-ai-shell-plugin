@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';import {randomBytes} from 'node:crypto';
 test('password remains filled, supports reveal, survives stage changes and reload shows configured state',async({page},info)=>{
  const secret='Aa9!'+randomBytes(10).toString('hex');let writes=0;page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/api/aiwb')&&r.postDataJSON()?.action==='set'&&r.postDataJSON()?.key==='ecs_password')writes++;});
- await page.goto('/');const home=page.locator('[data-aiwb-home]');await home.getByRole('button').filter({hasText:'DeepSeek Harness 部署'}).click();await home.getByRole('textbox').fill('请只读取方案 overview 并介绍用途和架构，不执行询价、预检、部署或其他云写操作。');await home.getByRole('button',{name:'发送并开启会话'}).click();const panel=page.getByTestId('workbench-panel');await panel.getByRole('button',{name:'下一步：资源选购',exact:true}).click();
+ await page.goto('/?solution_id=deepseek-harness&version=1.0.1&region=cn-north-4&demo=true');const panel=page.getByTestId('workbench-panel');await expect(panel).toBeVisible({timeout:30000});await panel.getByRole('button',{name:'下一步：资源选购',exact:true}).click();
  // Evidence masks all characters even while verifying the real reveal control.
  await page.addStyleTag({content:'[data-secret-field]{-webkit-text-security:disc!important}'});
  const input=panel.locator('[data-secret-field=ecs_password]');await input.fill(secret);await expect(input).toHaveAttribute('type','password');await panel.getByRole('button',{name:'显示密码',exact:true}).click();await expect(input).toHaveAttribute('type','text');expect((await input.inputValue())===secret).toBe(true);await panel.getByRole('button',{name:'隐藏密码',exact:true}).click();await expect(input).toHaveAttribute('type','password');

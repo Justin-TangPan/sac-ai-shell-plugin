@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { buildPublishedPlanModel, formatPublishedOptionLabel, buildDeploymentCheckSummary } from '../published-plan-model.js';
+import {
+  buildPublishedPlanModel,
+  formatPublishedOptionDisplay,
+  formatPublishedOptionLabel,
+  buildDeploymentCheckSummary
+} from '../published-plan-model.js';
 
 test('deployment check card: deployment secrets do not block precheck or quote', () => {
   const result = buildDeploymentCheckSummary({ schema: { admin_password: { type: 'secret', required: true, label: '实例登录密码' } }, config: { admin_password: '' } });
@@ -145,8 +150,20 @@ test('resource selectors localize labels without rewriting submitted Terraform o
   for (const [key, value, label, config = {}] of cases) {
     assert.equal(formatPublishedOptionLabel(key, value, config), label);
   }
+  assert.equal(
+    formatPublishedOptionDisplay('charging_unit', 'month', { default: 'month' }, { charging_mode: 'postPaid' }),
+    '月（默认，按需计费时不生效）'
+  );
+  assert.equal(
+    formatPublishedOptionDisplay('charging_unit', 'year', { default: 'month' }, { charging_mode: 'postPaid' }),
+    '年（按需计费时不生效）'
+  );
+  assert.equal(
+    formatPublishedOptionDisplay('charging_unit', 'month', { default: 'month' }, { charging_mode: 'prePaid' }),
+    '月（默认）'
+  );
   assert.equal(formatPublishedOptionLabel('unknown_field', 'raw-value'), 'raw-value');
   const entry = await readFile(new URL('../client-entry.js', import.meta.url), 'utf8');
-  assert.match(entry, /h\('option', \{ key: o, value: o \}, label \+/,
+  assert.match(entry, /formatPublishedOptionDisplay\(k, o, f, cfg, v\.defaults \|\| \{\}\)/,
     'the displayed label is separate from the raw option value submitted through the form');
 });

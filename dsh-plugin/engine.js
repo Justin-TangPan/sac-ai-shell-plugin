@@ -8,7 +8,7 @@
 //  §3.5 任务在 Host 进程推进并持久化：页面刷新不中断；失败先查真实状态再决定重试；
 //  §6.2 可重试故障（超时）与需工单故障（VPC/名称冲突）区分，不自动越权删除/重建；
 //  §7   卸载需双重确认；已卸载记录保留、访问地址失效。
-// 全部外部云能力为 Mock（mock:true 标识），真实接入见 docs/外部接口适配说明。
+// 全部外部云能力为 Mock（mock:true 标识），真实接入见 docs/engineering/外部接口适配说明.md。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -1028,7 +1028,7 @@ export function createEngine(options = {}) {
           status: 'valid', createdAt: nowIso()
         };
       } else {
-        // Mock 询价（真实接入：BSS 询价接口，见 docs/外部接口适配说明）
+        // Mock 询价（真实接入：BSS 询价接口，见 docs/engineering/外部接口适配说明.md）
         const r = sol.priceRules;
         const compute = r.compute[c.config.spec];
         const disk = Number(c.config.disk) * r.diskPerGb;

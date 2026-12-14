@@ -1,5 +1,5 @@
 // prechecks.test.mjs — P3 真实预检回归：runPrechecks 三态、engine 预检门、host-evidence 投影。
-// 契约依据 docs/p3-precheck-mapping.md；红线：未知即阻断，不得 Mock 顶替。
+// 契约依据 docs/engineering/p3-precheck-mapping.md；红线：未知即阻断，不得 Mock 顶替。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

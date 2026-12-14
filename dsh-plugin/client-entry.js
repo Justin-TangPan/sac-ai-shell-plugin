@@ -367,6 +367,10 @@ function buildCSS() {
     let srRef = null;
     let boundCtx = null;
     let entrySessionId = null;
+    const UI_MODE_EVENT = 'aiwb:ui-mode';
+    const DEVELOPER_MODE_STORAGE = 'aiwb.developer-mode-token';
+    let uiMode = 'user';
+    let developerModeExpiresAt = null;
     const updateListeners = new Set();
     const refreshPanels = () => { for (const refresh of updateListeners) refresh(); };
     const emptySubscribe = () => () => {};
@@ -441,6 +445,47 @@ function buildCSS() {
             finally { setBusy(false); }
           }
         }, item.label))));
+    }
+
+    const HOME_RECOMMENDATION_PROMPTS = [
+      {
+        id: 'ai-gateway',
+        label: '推荐 AI 网关方案',
+        prompt: '请推荐适合统一接入多家大模型、并进行路由和配额管理的已发布方案。'
+      },
+      {
+        id: 'developer-workbench',
+        label: '推荐开发工作台',
+        prompt: '请推荐适合 Web 端 AI 编码、云资源操作和受控执行的已发布方案。'
+      },
+      {
+        id: 'autonomous-agent',
+        label: '推荐智能体环境',
+        prompt: '请推荐适合长期运行、持久记忆和任务编排的已发布智能体方案。'
+      }
+    ];
+
+    function SolutionHomePrompts({ entry }) {
+      const [busy, setBusy] = React.useState('');
+      const recommend = async (item) => {
+        if (busy) return;
+        setBusy(item.id);
+        try {
+          await entry.guide(item.prompt);
+        } finally {
+          setBusy('');
+        }
+      };
+      return h('section', { className: 'aiwb2-composer-prompts aiwb2-home-prompts', 'aria-label': '方案推荐快捷提示' },
+        h('span', { className: 'aiwb2-composer-title' }, '不知道怎么选？试试：'),
+        h('div', { className: 'aiwb2-composer-chips' }, HOME_RECOMMENDATION_PROMPTS.map((item) => h('button', {
+          key: item.id,
+          type: 'button',
+          className: 'aiwb2-composer-chip',
+          disabled: Boolean(busy),
+          title: item.prompt,
+          onClick: () => void recommend(item)
+        }, busy === item.id ? '正在推荐…' : item.label))));
     }
 
     // ============ 五阶段视图（按原型：callout / configgrid / statusline / actiongrid） ============
@@ -714,12 +759,10 @@ function buildCSS() {
                   className: 'aiwb2-sel',
                   style: { width: '100%' },
                   value: String(cfg[k]),
-                  disabled: locked || busy,
+                  disabled: locked || busy || (k === 'charging_unit' && cfg.charging_mode === 'postPaid'),
                   onChange: (e) => act('set', { key: k, value: e.target.value })
-                }, f.options.map((o) => {
-                  const label = formatPublishedOptionLabel(k, o, cfg, v.defaults || {});
-                  return h('option', { key: o, value: o }, label + (String(f.default) === String(o) ? '（默认）' : ''));
-                })));
+                }, f.options.map((o) => h('option', { key: o, value: o },
+                  formatPublishedOptionDisplay(k, o, f, cfg, v.defaults || {})))));
             }))),
         v.solution.published ? h('section', { className: 'aiwb2-card', 'aria-label': '公开价参考' },
           h('b', null, cfg.charging_mode === 'prePaid' ? '包月计费参考' : '按需计费参考'),
@@ -1634,7 +1677,7 @@ function buildCSS() {
         // —— 卸载确认弹窗（OP-05，双重确认）——
         modal?.kind === 'uninstall' ? h(UninstallModal, {
           ctx, api, v, dsh: activeChat, onClose: () => setModal(null),
-          onDone: () => { setNotice({ ok: true, text: '卸载任务已提交，正在等待云端完成资源释放。' }); refresh(); }
+          onDone: () => { setNotice('卸载任务已提交，正在等待云端完成资源释放。'); refresh(); }
         }) : null,
         // —— 扩容确认弹窗（OP-04，仅升配 + 双确认）——
         modal?.kind === 'resize' ? h(ResizeModal, { api, v, onClose: () => setModal(null), onDone: refresh }) : null,
@@ -1797,7 +1840,7 @@ function buildCSS() {
           try {
             const id = await createDshSession(ctx);
             await openDshSession(ctx, id, () => true);
-            await sendSessionPrompt(ctx, id, `用户需求：${requirement}\n请调用 solution_workbench action=catalog，只从运营端已发布的固定方案中推荐匹配项。说明匹配原因并请用户确认 Solution ID 和区域；确认后再调用 entry 绑定方案。不要自行设计资源架构，也不要创建云资源。`);
+            await sendSessionPrompt(ctx, id, requirement);
           } catch (error) { window.alert(error.message); }
           finally { pending = false; }
         },
@@ -1831,7 +1874,7 @@ function buildCSS() {
             remember({ ...binding, bound: true });
             await openDshSession(ctx, id, openPanel);
             if (!record?.promptSent) {
-              await sendSessionPrompt(ctx, id, initialPrompt || '请用中文接待我。只读取当前方案 overview，简洁说明用途、场景和架构，然后问我下一步：查看方案、调整配置还是询价。不要展开参数，也不要安装工具、询价或部署。');
+              await sendSessionPrompt(ctx, id, initialPrompt || '请介绍当前方案，并告诉我下一步。');
               remember({ ...binding, bound: true, promptSent: true });
             }
           } catch (error) {
@@ -1843,95 +1886,111 @@ function buildCSS() {
       };
     }
 
-    // The native blank-session hero is separate from the sidebar catalog page.
-    // Own only our portal container; leave official host/plugin files untouched.
+    // Keep the native blank session, add recommendation prompts above the native
+    // composer, and add published solution cards below it. Both paths feed the
+    // native conversation instead of creating another custom dialogue.
     function SolutionHomeCards({ entry }) {
-      const [mount, setMount] = React.useState(null);
+      const [mounts, setMounts] = React.useState({ prompts: null, cards: null });
       React.useEffect(() => {
-        let owned = null;
+        let promptMount = null;
+        let cardMount = null;
         const scan = () => {
           const headline = document.querySelector('[class*="_headline"]');
-          const body = headline?.closest('[class*="_composerStack"]');
-          if (owned?.isConnected && owned.parentElement === body) return;
-          owned?.remove();
-          owned = null;
-          if (body) {
-            owned = document.createElement('div');
-            owned.setAttribute('data-aiwb-home', '');
-            body.appendChild(owned);
+          const composer = headline?.closest('[class*="_composerStack"]');
+          const stack = headline?.parentElement;
+          const body = stack ? [...stack.children].find((node) => node.matches('[class*="_body"]')) : null;
+          if (promptMount?.isConnected && cardMount?.isConnected) return;
+          promptMount?.remove();
+          cardMount?.remove();
+          promptMount = null;
+          cardMount = null;
+          if (composer && stack && body) {
+            promptMount = document.createElement('div');
+            promptMount.setAttribute('data-aiwb-home-prompts', '');
+            stack.insertBefore(promptMount, body);
+            cardMount = document.createElement('div');
+            cardMount.setAttribute('data-aiwb-home', '');
+            composer.appendChild(cardMount);
           }
-          setMount(owned);
+          setMounts({ prompts: promptMount, cards: cardMount });
         };
         const style = document.createElement('style');
-        style.textContent = "[class*=\"_composerStack\"]:has(> [data-aiwb-home]) [data-aishell-suggestions-mount]{display:none!important}\n[class*=\"_composerStack\"]:has(> [data-aiwb-home]){height:auto!important;max-height:none!important;flex:none!important}\n[class*=\"_composerStack\"]:has(> [data-aiwb-home]) > *{flex-shrink:0!important}\n[class*=\"_scrollBody\"]:has([data-aiwb-home]){justify-content:safe center!important}\n[class*=\"_composerStack\"]:has(> [data-aiwb-home]) > [class*=\"_root\"]{height:auto!important;min-height:0!important;flex:none!important;padding-block:24px!important}\n[data-aiwb-home]{width:100%;box-sizing:border-box;padding:0 16px;flex:none!important;overflow:visible;margin-top:8px}\n[data-aiwb-home] button:hover{border-color:#c7000b!important}";
+        style.textContent = "[class*=\"_composerStack\"]:has(> [data-aiwb-home]) [data-aishell-suggestions-mount],[class*=\"_composerStack\"]:has(> [data-aiwb-home]) [data-aishell-powered-by],[class*=\"_composerStack\"]:has(> [data-aiwb-home]) [class*=\"_previewBadge\"]{display:none!important}\n[class*=\"_composerStack\"]:has(> [data-aiwb-home]){height:auto!important;max-height:none!important;flex:none!important}\n[class*=\"_composerStack\"]:has(> [data-aiwb-home]) > *{flex-shrink:0!important}\n[class*=\"_scrollBody\"]:has([data-aiwb-home]){justify-content:safe center!important}\n[class*=\"_composerStack\"]:has(> [data-aiwb-home]) > [class*=\"_root\"]{height:auto!important;min-height:0!important;flex:none!important;padding-block:24px!important}\n[data-aiwb-home-prompts]{width:calc(100% - 32px);max-width:780px;margin:0 auto 10px;box-sizing:border-box}\n[data-aiwb-home-prompts] .aiwb2-composer-prompts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;margin:0;max-width:none;border:1px solid #e4e7ec;border-radius:12px;background:#f8fafc;color:#475467}\n[data-aiwb-home-prompts] .aiwb2-composer-title{font-size:12px;white-space:nowrap;color:#667085}\n[data-aiwb-home-prompts] .aiwb2-composer-chips{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}\n[data-aiwb-home-prompts] button{font:inherit;font-size:12px;line-height:1.35;padding:6px 11px;border-radius:999px;border:1px solid #d0d5dd;background:#fff;color:#344054;cursor:pointer;white-space:nowrap}\n[data-aiwb-home-prompts] button:hover{border-color:#c7000b!important;color:#c7000b!important;background:#fffafa}\n[data-aiwb-home-prompts] button:disabled{opacity:.55;cursor:wait}\n[data-aiwb-home]{width:100%;box-sizing:border-box;padding:0 16px;flex:none!important;overflow:visible;margin-top:8px}\n[data-aiwb-home] button:hover{border-color:#c7000b!important}\n@media(max-width:600px){[data-aiwb-home-prompts]{width:calc(100% - 16px)}[data-aiwb-home-prompts] .aiwb2-composer-prompts{align-items:flex-start;padding:8px 9px}[data-aiwb-home-prompts] button{font-size:11px;padding:5px 9px;white-space:normal}}";
         document.head.appendChild(style);
         scan();
         const observer = new MutationObserver(scan);
         observer.observe(document.body, { childList: true, subtree: true });
-        return () => { observer.disconnect(); owned?.remove(); style.remove(); };
+        return () => {
+          observer.disconnect();
+          promptMount?.remove();
+          cardMount?.remove();
+          style.remove();
+        };
       }, []);
-      return mount ? require('react-dom').createPortal(h(SolutionDiscoveryPage, { entry, compact: true }), mount) : null;
+      const createPortal = require('react-dom').createPortal;
+      return h(React.Fragment, null,
+        mounts.prompts ? createPortal(h(SolutionHomePrompts, { entry }), mounts.prompts) : null,
+        mounts.cards ? createPortal(h(SolutionDiscoveryPage, { entry, compact: true, recommendedOnly: true }), mounts.cards) : null);
     }
     function SolutionDiscoveryPage({ entry, recommendedOnly = false, compact = false }) {
       const api = React.useMemo(() => makeApi(), []);
       const [items, setItems] = React.useState([]);
-      const [selected, setSelected] = React.useState(null);
-      const [prompt, setPrompt] = React.useState('');
-      const [region, setRegion] = React.useState('');
-      const [requirement, setRequirement] = React.useState('');
-      const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState('');
       React.useEffect(() => {
         let alive = true;
-        api.call('catalog').then((result) => {
-          if (!alive) return;
-          if (result?.ok) setItems(result.solutions || []);
-          else setError(result?.error?.message || '方案目录暂不可用。');
-        });
-        return () => { alive = false; };
+        let loading = false;
+        const loadCatalog = async () => {
+          if (!alive || loading) return;
+          loading = true;
+          try {
+            const result = await api.call('catalog');
+            if (!alive) return;
+            if (result?.ok) {
+              setItems(result.solutions || []);
+              setError('');
+            } else {
+              setError(result?.error?.message || '方案目录暂不可用。');
+            }
+          } finally {
+            loading = false;
+          }
+        };
+        const refreshOnVisible = () => {
+          if (document.visibilityState === 'visible') void loadCatalog();
+        };
+        void loadCatalog();
+        const timer = window.setInterval(loadCatalog, 5000);
+        window.addEventListener('focus', loadCatalog);
+        document.addEventListener('visibilitychange', refreshOnVisible);
+        return () => {
+          alive = false;
+          window.clearInterval(timer);
+          window.removeEventListener('focus', loadCatalog);
+          document.removeEventListener('visibilitychange', refreshOnVisible);
+        };
       }, [api]);
-      const choose = (item) => {
-        setSelected(item);
-        setPrompt(item.prompt || `请介绍 ${item.name} 的方案规划。`);
-        setRegion(item.regions?.length === 1 ? item.regions[0] : '');
-        setError('');
-      };
-      const send = async () => {
-        if (!selected) { setError('请先选择已发布方案。'); return; }
-        if (!prompt.trim()) { setError('请输入需求或保留预置提示词。'); return; }
-        if (selected.regions?.length > 1 && !region) { setError('请选择部署区域。'); return; }
-        setBusy(true);
-        try { await entry.enter(selected.id, selected.version, region || undefined, { initialPrompt: prompt.trim() }); }
-        finally { setBusy(false); }
+      const openSolution = (item) => {
+        const initialPrompt = item.presetPrompts?.find((prompt) => prompt.id === 'start')?.prompt ||
+          `请介绍「${item.name}」的用途、固定资源和下一步。`;
+        if (item.regions?.length > 1) {
+          void entry.guide(initialPrompt);
+          return;
+        }
+        void entry.enter(item.id, item.version, item.regions?.[0], { initialPrompt });
       };
       const visible = recommendedOnly ? items.filter((item) => item.recommended) : items;
       return h('div', { style: { maxWidth: 1100, margin: compact ? '0 auto 16px' : '32px auto', padding: compact ? '0' : '0 24px', color: '#252b37' } },
-        !compact && h('h1', { style: { fontSize: 25, marginBottom: 8 } }, recommendedOnly ? '新会话' : '方案库'),
-        !compact && h('p', { style: { color: '#667085', marginBottom: 24 } }, recommendedOnly ? '选择推荐方案，修改提示词后发送以开启交付会话。' : '查看运营端已发布的解决方案。'),
+        !compact && h('h1', { style: { fontSize: 25, marginBottom: 8 } }, '方案库'),
+        !compact && h('p', { style: { color: '#667085', marginBottom: 24 } }, '查看运营端已发布的解决方案；选择后将在原生对话中载入对应预置提示词。'),
         error ? h('p', { role: 'alert', style: { color: '#b42318' } }, error) : null,
-        recommendedOnly ? h('div', { style: { marginBottom: 24, padding: 18, background: '#fff', border: '1px solid #d0d5dd', borderRadius: 10 } },
-          h('label', null, '直接描述需求，由 AI 从已发布方案中推荐',
-            h('textarea', { value: requirement, rows: 3, onChange: (event) => setRequirement(event.target.value),
-              style: { display: 'block', width: '100%', padding: 10, marginTop: 8, font: 'inherit' } })),
-          h('button', { type: 'button', disabled: busy || !requirement.trim(), onClick: () => entry.guide(requirement.trim()),
-            style: { marginTop: 10, padding: '8px 18px' } }, '发送需求')) : null,
         h('div', { style: { display: 'grid', gridTemplateColumns: compact ? 'repeat(auto-fit,minmax(210px,1fr))' : 'repeat(auto-fill,minmax(245px,1fr))', gap: 14 } },
-          visible.map((item) => h('button', { key: item.id, type: 'button', onClick: () => choose(item),
-            style: { textAlign: 'left', padding: 18, background: '#fff', border: selected?.id === item.id ? '2px solid #c7000b' : '1px solid #d0d5dd', borderRadius: 10, cursor: 'pointer' } },
+          visible.map((item) => h('button', { key: item.id, type: 'button', onClick: () => openSolution(item),
+            style: { textAlign: 'left', padding: 18, background: '#fff', border: '1px solid #d0d5dd', borderRadius: 10, cursor: 'pointer' } },
             h('span', { 'aria-hidden': true, style: { display: 'inline-grid', placeItems: 'center', width: 36, height: 36, borderRadius: 8, background: '#fff0f0', color: '#c7000b', fontWeight: 700 } }, (item.app || item.name).slice(0, 1)),
             h('strong', { style: { display: 'block', marginTop: 12 } }, item.name),
             h('span', { style: { display: 'block', marginTop: 6, color: '#667085', fontSize: 13, ...(compact ? { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } : {}) } }, item.description),
             h('span', { style: { display: 'block', marginTop: 10, color: '#667085', fontSize: 12 } }, `版本 ${item.version}`))),
-          !visible.length ? h('p', null, recommendedOnly ? '暂无首页推荐方案。' : '暂无已发布方案。') : null),
-        selected ? h('div', { style: { marginTop: 26, padding: 20, background: '#fff', border: '1px solid #d0d5dd', borderRadius: 10 } },
-          h('h2', { style: { fontSize: 17 } }, `开启 ${selected.name} 交付会话`),
-          selected.regions?.length ? h('label', { style: { display: 'block', marginBottom: 12 } }, '部署区域',
-            h('select', { value: region, onChange: (event) => setRegion(event.target.value), style: { display: 'block', width: '100%', padding: 9, marginTop: 5 } },
-              selected.regions.length > 1 ? h('option', { value: '' }, '请选择区域') : null,
-              selected.regions.map((value) => h('option', { key: value, value }, value)))) : null,
-          h('label', { style: { display: 'block' } }, '需求与预置提示词',
-            h('textarea', { value: prompt, rows: 5, onChange: (event) => setPrompt(event.target.value), style: { display: 'block', width: '100%', padding: 10, marginTop: 5, font: 'inherit' } })),
-          h('button', { type: 'button', disabled: busy, onClick: send, style: { marginTop: 12, padding: '10px 22px', background: '#c7000b', color: 'white', border: 0, borderRadius: 6, cursor: 'pointer' } }, busy ? '正在开启…' : '发送并开启会话')) : null);
+          !visible.length ? h('p', null, recommendedOnly ? '暂无首页推荐方案。' : '暂无已发布方案。') : null));
     }
 
     // ============ 模块主体 ============
@@ -1941,6 +2000,8 @@ function buildCSS() {
       if (typeof document?.head?.appendChild !== 'function' || typeof document?.querySelectorAll !== 'function' || typeof MutationObserver !== 'function') return () => {};
       const api = makeApi();
       let config = { showPlugins: false, showAutomation: false, showAdvancedSettings: false };
+      let workspaceLockScheduled = false;
+      let workspaceReady = false;
       const style = document.createElement('style');
       style.id = 'aiwb-experience-controls';
       document.head.appendChild(style);
@@ -1949,20 +2010,101 @@ function buildCSS() {
         automation: ['Automation tasks', '自动化任务'],
         advanced: ['Models', '模型', 'Built-in plugins', '内置插件', 'Configuration', '配置文件', 'Open configuration file', '打开配置文件']
       };
+      const ensureSolutionWorkspace = () => {
+        const chooser = document.querySelector('button[aria-label="Choose workspace"]');
+        if (!chooser) return;
+        if ((chooser.textContent || '').trim().toLowerCase() === 'solutions') {
+          workspaceReady = true;
+          return;
+        }
+        if (workspaceLockScheduled) return;
+        workspaceLockScheduled = true;
+        chooser.click();
+        let attempts = 0;
+        const choose = () => {
+          const option = [...document.querySelectorAll('[role="menuitem"]')]
+            .find((item) => (item.textContent || '').trim().toLowerCase() === 'solutions');
+          if (option) {
+            option.click();
+            workspaceReady = true;
+            workspaceLockScheduled = false;
+            window.setTimeout(update, 0);
+            return;
+          }
+          if (++attempts < 30) window.setTimeout(choose, 50);
+          else workspaceLockScheduled = false;
+        };
+        window.setTimeout(choose, 0);
+      };
+      const updateBadge = (developer) => {
+        let badge = document.querySelector('[data-aiwb-developer-mode]');
+        if (!developer) {
+          badge?.remove();
+          return;
+        }
+        if (badge) return;
+        badge = document.createElement('div');
+        badge.setAttribute('data-aiwb-developer-mode', '');
+        badge.textContent = '开发模式';
+        const exit = document.createElement('button');
+        exit.type = 'button';
+        exit.textContent = '退出';
+        exit.addEventListener('click', () => {
+          try { sessionStorage.removeItem(DEVELOPER_MODE_STORAGE); } catch { /* ignore */ }
+          uiMode = 'user';
+          developerModeExpiresAt = null;
+          window.dispatchEvent(new CustomEvent(UI_MODE_EVENT));
+        });
+        badge.appendChild(exit);
+        document.body.appendChild(badge);
+      };
       const update = () => {
+        const developer = uiMode === 'developer';
         const rules = [];
-        if (!config.showPlugins) rules.push('button[aria-label="Plugins"]', 'button[aria-label="插件"]');
-        if (!config.showAutomation) rules.push('button[aria-label="Automation tasks"]', 'button[aria-label="自动化任务"]');
-        style.textContent = (rules.length ? rules.join(',') + '{display:none!important}' : '') + '\nbutton[data-aiwb-experience-hidden="true"]{display:none!important}';
+        if (!developer) {
+          rules.push(
+            'button[aria-label="More"]',
+            'button[aria-label="Add workspace"]',
+            'button[aria-label^="Workspace actions for "]',
+            'button[aria-label^="Access mode"]',
+            'button[aria-label^="Select model"]',
+            'button[aria-label*="read-only mode"]',
+            'button[aria-label*="full access mode"]'
+          );
+          ensureSolutionWorkspace();
+          if (workspaceReady) rules.push('button[aria-label="Choose workspace"]');
+          for (const row of document.querySelectorAll('[role="treeitem"][data-row-key^="workspace:"]')) {
+            const title = (row.querySelector('[class*="_title"]')?.textContent || '').trim().toLowerCase();
+            if (title && title !== 'solutions') row.dataset.aiwbUserModeHidden = 'true';
+            else delete row.dataset.aiwbUserModeHidden;
+          }
+        } else {
+          for (const row of document.querySelectorAll('[data-aiwb-user-mode-hidden]')) delete row.dataset.aiwbUserModeHidden;
+        }
+        if (!developer && !config.showPlugins) rules.push('button[aria-label="Plugins"]', 'button[aria-label="插件"]');
+        if (!developer && !config.showAutomation) rules.push('button[aria-label="Automation tasks"]', 'button[aria-label="自动化任务"]');
+        style.textContent = (rules.length ? rules.join(',') + '{display:none!important}' : '') +
+          '\nbutton[data-aiwb-experience-hidden="true"]{display:none!important}' +
+          '\n[data-aiwb-user-mode-hidden="true"]{display:none!important}' +
+          '\nhtml[data-aiwb-ui-mode="user"] [class*="_thinkingToggle"],' +
+          'html[data-aiwb-ui-mode="user"] [class*="_thinkingQuote"],' +
+          'html[data-aiwb-ui-mode="user"] [class*="_thinkingQuoteOnlyPreview"]{display:none!important}' +
+          '\n[data-aiwb-developer-mode]{position:fixed;right:18px;top:14px;z-index:9999;display:flex;gap:8px;align-items:center;padding:6px 8px 6px 12px;border:1px solid #e9b4b8;border-radius:999px;background:#fff4f4;color:#9d0710;font-size:12px;font-weight:700;box-shadow:0 4px 16px #0002}' +
+          '\n[data-aiwb-developer-mode] button{border:0;border-radius:999px;background:#fff;color:#9d0710;padding:3px 8px;cursor:pointer}';
         for (const button of document.querySelectorAll('button')) {
           const name = (button.getAttribute('aria-label') || button.textContent || '').trim();
           const inSettings = !!button.closest('[role="dialog"]');
-          const hide = (!config.showPlugins && labels.plugins.includes(name)) ||
+          const hide = !developer && (
+            (!config.showPlugins && labels.plugins.includes(name)) ||
             (!config.showAutomation && labels.automation.includes(name)) ||
-            (!config.showAdvancedSettings && inSettings && labels.advanced.includes(name));
+            (!config.showAdvancedSettings && inSettings && labels.advanced.includes(name)) ||
+            name === '部署模式'
+          );
           if (hide) button.dataset.aiwbExperienceHidden = 'true';
           else delete button.dataset.aiwbExperienceHidden;
         }
+        document.documentElement.dataset.aiwbUiMode = uiMode;
+        updateBadge(developer);
       };
       const observer = new MutationObserver(update);
       observer.observe(document.body, { childList: true, subtree: true });
@@ -1973,14 +2115,49 @@ function buildCSS() {
       void refresh();
       const timer = setInterval(refresh, 30000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
-      return () => { clearInterval(timer); observer.disconnect(); style.remove(); };
+      const onMode = () => update();
+      window.addEventListener(UI_MODE_EVENT, onMode);
+      update();
+      return () => {
+        clearInterval(timer);
+        observer.disconnect();
+        window.removeEventListener(UI_MODE_EVENT, onMode);
+        style.remove();
+        document.querySelector('[data-aiwb-developer-mode]')?.remove();
+      };
     }
 
     return {
       inject: ['slots', 'sessions', 'uiWorkspace', 'uiSession', 'workspaces'],
       apply(ctx) {
+        const activateDeveloperMode = async () => {
+          let token = '';
+          try {
+            const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+            token = hash.get('developer-mode') || '';
+            if (token) {
+              window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            } else {
+              token = sessionStorage.getItem(DEVELOPER_MODE_STORAGE) || '';
+            }
+          } catch { /* ignore */ }
+          if (!token) return;
+          const result = await makeApi().call('devmode', { token });
+          if (result?.ok && result.mode === 'developer') {
+            try { sessionStorage.setItem(DEVELOPER_MODE_STORAGE, token); } catch { /* ignore */ }
+            uiMode = 'developer';
+            developerModeExpiresAt = result.expiresAt || null;
+            window.dispatchEvent(new CustomEvent(UI_MODE_EVENT));
+          } else {
+            try { sessionStorage.removeItem(DEVELOPER_MODE_STORAGE); } catch { /* ignore */ }
+            uiMode = 'user';
+            developerModeExpiresAt = null;
+            window.dispatchEvent(new CustomEvent(UI_MODE_EVENT));
+          }
+        };
         const stopExperienceControls = installExperienceControls();
         ctx.effect(() => stopExperienceControls, 'ai-deploy-workbench: experience controls');
+        void activateDeveloperMode();
         boundCtx = ctx;
         const brandMark = ({ size = 24, className }) => h('svg', { width: size, height: size, className, viewBox: '0 0 24 24', 'aria-hidden': 'true' },
           h('rect', { x: 1, y: 1, width: 22, height: 22, rx: 5, fill: '#c7000b' }),
@@ -1991,7 +2168,7 @@ function buildCSS() {
         ctx.slots.inject('sidebar.brand.name', () => ctx.slots.register({ name: 'sidebar.brand.name', priority: -10 }, () => h('span', null, '解决方案实践')));
         ctx.effect(() => {
           const style = document.createElement('style');
-          style.textContent = 'html body [class*="headline"] [class*="titleGroup"] > span:first-child::after {content:"解决方案实践"!important}';
+          style.textContent = 'html body [class*="headline"] [class*="titleGroup"]{gap:0!important}html body [class*="headline"] [class*="titleGroup"] > span:first-child{font-size:0!important;color:transparent!important}html body [class*="headline"] [class*="titleGroup"] > span:first-child::after{content:"解决方案实践"!important;font-size:26px;line-height:1.2;color:var(--dsw-alias-label-primary,#252b37);font-weight:600}';
           document.head.append(style);
           return () => style.remove();
         }, 'solution-practice brand title');

@@ -1,6 +1,6 @@
 {
   "name": "@local/ai-deploy-workbench",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "private": true,
   "type": "module",
   "exports": {
@@ -23,6 +23,7 @@
     "./design-tokens": "./design-tokens.js",
     "./my-solutions": "./my-solutions.js",
     "./permission-mode": "./permission-mode.js",
+    "./developer-mode": "./developer-mode.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./cordis.patch.yml": "./cordis.patch.yml",
@@ -47,11 +48,11 @@
     "cordis.patch.yml",
     "locale/*.json",
     "assets",
-    "docs",
     "catalog.js",
     "managed-assets.js",
     "admin.js",
     "experience-config.js",
+    "developer-mode.js",
     "admin.html",
     "client-entry.js",
     "build-client.js",
@@ -72,7 +73,8 @@
     "web-entry.js",
     "start-web.js",
     "rfs-diagnostics.js",
-    "instance-diagnostics.js"
+    "instance-diagnostics.js",
+    "prune-blank-sessions.mjs"
   ],
   "dsh": {
     "bundle": {
@@ -93,6 +95,7 @@
     "admin": "node admin.js",
     "web": "node start-web.js",
     "build": "node build-client.js",
+    "prune:sessions": "node prune-blank-sessions.mjs",
     "test": "node --test test/*.test.mjs",
     "test:ui": "playwright test",
     "report:ui": "playwright show-report",

@@ -31,6 +31,7 @@ import { readRfsDeploymentEvidence, runRfsCleanup, runRfsDeployment } from './rf
 import { readExperience } from './experience-config.js';
 import { lookupTemplateTariffs } from './quote-tariffs.js';
 import { probeApplicationEndpoint, summarizeCesMetric } from './instance-diagnostics.js';
+import { validateDeveloperModeToken } from './developer-mode.js';
 
 const firstConfigValue = (config, keys) => keys
   .map((key) => config?.[key])
@@ -160,6 +161,8 @@ export function apply(ctx, config = {}) {
     assetsDir: config.assetsDir || path.join(PLUGIN_DIR, 'assets'),
     catalogDir: config.catalogDir || process.env.SAC_CATALOG_DIR || defaultCatalogDir(),
     experienceFile: config.experienceFile || path.join(path.dirname(config.dataFile || path.join(os.homedir(), '.aishell', 'ai-deploy-workbench', 'state.json')), 'experience.json'),
+    developerModeFile: config.developerModeFile || process.env.SAC_DEVELOPER_MODE_FILE ||
+      path.join(path.dirname(config.dataFile || path.join(os.homedir(), '.aishell', 'ai-deploy-workbench', 'state.json')), 'developer-mode.json'),
     entryWorkspacePath: path.resolve(config.entryWorkspacePath || path.join(path.dirname(config.dataFile || path.join(os.homedir(), '.aishell', 'ai-deploy-workbench', 'state.json')), 'workspaces', 'solutions')),
     stepMs: config.stepMs || 1350,
     quoteTtlMin: config.quoteTtlMin || 30,
@@ -1137,6 +1140,13 @@ export function apply(ctx, config = {}) {
           case 'resolveentry': r = await resolveEntry(q('solution_id'), q('version'), q('region')); break;
           case 'catalog': r = { ok: true, payload: { solutions: await catalog.listPublished() } }; break;
           case 'experience': r = { ok: true, payload: { revision: readExperience(cfg.experienceFile).revision, config: readExperience(cfg.experienceFile).config } }; break;
+          case 'devmode': {
+            const verified = await validateDeveloperModeToken(cfg.developerModeFile, q('token'));
+            r = verified.valid
+              ? { ok: true, payload: { mode: 'developer', expiresAt: verified.expiresAt } }
+              : fail(verified.reason, verified.reason === 'DEVELOPER_TOKEN_EXPIRED' ? '开发模式令牌已过期。' : '开发模式令牌无效。');
+            break;
+          }
           case 'flavors': {
             const sessionResult = engine.session({ sessionId: q('sid') });
             const view = sessionResult?.payload?.view;
@@ -1249,6 +1259,11 @@ export function apply(ctx, config = {}) {
           case 'resize': r = engine.resize({ sessionId: q('sid'), spec: q('spec'), agree: q('agree') === 'true', confirm: q('confirm') === 'true' }); break;
           case 'bind': r = engine.bind({ sessionId: q('sid'), dshSessionId: q('dsh') }); break;
           case 'sessions': r = engine.sessions({}); break;
+          case 'delete_session': {
+            const bound = q('dsh') ? engine.boundSession(q('dsh')) : null;
+            r = engine.deleteSession({ sessionId: q('sid') || bound?.id });
+            break;
+          }
           case 'uninstall': case 'cleanup': {
             const session = rfsSessionForPanel(q('sid'), q('dsh'));
             r = session

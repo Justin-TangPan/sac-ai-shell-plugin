@@ -25,14 +25,14 @@ test('user service and admin service are reachable', async ({ request }) => {
 });
 
 test('solution library lists DeepSeek Harness', async ({ page }) => {
-  await page.goto(`${USER}/?solution_id=deepseek-harness&version=1.0.0&region=cn-north-4&demo=true`);
+  await page.goto(`${USER}/?solution_id=deepseek-harness&version=1.0.1&region=cn-north-4&demo=true`);
   await page.getByRole('button', { name: '方案库', exact: true }).click();
   await expect(page.getByText('DeepSeek Harness 部署', { exact: false }).first()).toBeVisible();
 });
 
 test('DeepSeek Harness browser journey reaches deployment confirmation', async ({ page }) => {
-  await page.goto(`${USER}/?solution_id=deepseek-harness&version=1.0.0&region=cn-north-4&demo=true`);
-  const card = page.locator('section.aiwb2-card').filter({ hasText: 'DeepSeek Harness 部署' }).first();
+  await page.goto(`${USER}/?solution_id=deepseek-harness&version=1.0.1&region=cn-north-4&demo=true`);
+  const card = page.getByRole('button').filter({ hasText: 'DeepSeek Harness 部署' }).first();
   for (let attempt = 0; attempt < 3; attempt++) {
     await page.getByRole('button', { name: '方案库', exact: true }).click();
     try {
@@ -43,11 +43,11 @@ test('DeepSeek Harness browser journey reaches deployment confirmation', async (
     }
   }
   await card.click();
-  const resource = page.locator('button', { hasText: '下一步：资源选购' });
+  const resource = page.getByRole('button', { name:'下一步：资源选购', exact:true }).last();
   await expect(resource).toBeVisible({ timeout: 15000 });
   await resource.click();
-  const deliver = page.locator('button', { hasText: '下一步：部署交付' });
+  const deliver = page.getByRole('button', { name:'下一步：部署交付', exact:true }).last();
   await expect(deliver).toBeVisible({ timeout: 10000 });
   await deliver.click();
-  await expect(page.locator('button', { hasText: '确认部署' })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByRole('button', { name:'确认部署', exact:true }).last()).toBeVisible({ timeout: 10000 });
 });

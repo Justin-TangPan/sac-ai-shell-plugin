@@ -1,25 +1,25 @@
 import { test, expect } from '@playwright/test';
-test('native new session displays published solution cards without duplicate navigation', async ({page}, testInfo) => {
- const errors=[]; page.on('pageerror',e=>errors.push(e.message));
- await page.goto('/');
- const home=page.locator('[data-aiwb-home]');
- await expect(home.getByRole('button').filter({hasText:'DeepSeek Harness 部署'})).toBeVisible();
- await page.getByRole('button',{name:/^(New session|新会话)$/i}).last().click();
- await expect(home.getByRole('button').filter({hasText:'DeepSeek Harness 部署'})).toBeVisible();
- await expect(page.getByRole('button',{name:/^\+?\s*新会话$/,exact:true})).toHaveCount(0);
- await expect(page.locator('[data-aishell-suggestions-mount]')).toBeHidden();
- await expect(home.getByRole('button').filter({hasText:'Hermes Agent 单机部署'})).toBeVisible();
- const inputBox = await page.locator('[contenteditable=true]').boundingBox();
- const cardsBox = await home.boundingBox();
- expect(cardsBox.y).toBeGreaterThan(inputBox.y + inputBox.height);
- await page.screenshot({path:testInfo.outputPath('native-home.png'),fullPage:true});
- await home.getByRole('button').filter({hasText:'DeepSeek Harness 部署'}).click();
- await expect(home.getByRole('heading',{name:'开启 DeepSeek Harness 部署 交付会话'})).toBeVisible();
- await expect(home.getByRole('textbox')).not.toBeEmpty();
- await expect(home.getByRole('button',{name:'发送并开启会话'})).toBeEnabled();
- await page.screenshot({path:testInfo.outputPath('solution-selected.png'),fullPage:true});
- await page.getByRole('button',{name:'方案库',exact:true}).click();
- await expect(page.getByRole('heading',{name:'方案库',exact:true})).toBeVisible();
- await expect(page.locator('[data-aiwb-home]')).toHaveCount(0);
- expect(errors).toEqual([]);
+
+test('native session keeps published cards without the standalone recommendation dialog', async ({ page }, testInfo) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  const home = page.locator('[data-aiwb-home]');
+  await expect(home).toBeVisible();
+  await expect(home.getByRole('button').filter({ hasText:'DeepSeek Harness 部署' }).first()).toBeVisible();
+  await expect(page.getByText('直接描述需求，由 AI 从已发布方案中推荐', { exact:true })).toHaveCount(0);
+  await expect(home.getByRole('textbox')).toHaveCount(0);
+  await expect(home.getByRole('button', { name:'发送并开启会话', exact:true })).toHaveCount(0);
+
+  await page.getByRole('button', { name:'方案库', exact:true }).click();
+  await expect(page.getByRole('heading', { name:'方案库', exact:true })).toBeVisible();
+  const card = page.getByRole('button').filter({ hasText:'DeepSeek Harness 部署' }).first();
+  await expect(card).toBeVisible();
+  await page.screenshot({ path:testInfo.outputPath('native-home-and-catalog.png'), fullPage:true });
+
+  await card.click();
+  const panel = page.locator('.aiwb2').filter({ has: page.locator('.aiwb2-steps') });
+  await expect(panel).toBeVisible({ timeout:30_000 });
+  await page.screenshot({ path:testInfo.outputPath('catalog-card-opens-native-session.png'), fullPage:true });
+  expect(errors).toEqual([]);
 });

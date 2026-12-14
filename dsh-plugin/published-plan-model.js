@@ -36,6 +36,16 @@ export function formatPublishedOptionLabel(key, value, config = {}, defaults = {
   return raw;
 }
 
+export function formatPublishedOptionDisplay(key, value, field = {}, config = {}, defaults = {}) {
+  const label = formatPublishedOptionLabel(key, value, config, defaults);
+  const isDefault = String(field.default) === String(value);
+  const inactiveByBilling = key === 'charging_unit' && config.charging_mode === 'postPaid';
+  if (isDefault && inactiveByBilling) return `${label}（默认，按需计费时不生效）`;
+  if (isDefault) return `${label}（默认）`;
+  if (inactiveByBilling) return `${label}（按需计费时不生效）`;
+  return label;
+}
+
 export function buildDeploymentCheckSummary({ schema = {}, config = {}, validation = null, evidence = null, epsAcknowledged = false, checking = false } = {}) {
   const missing = Object.entries(schema).filter(([key, field]) => field?.required === true
     && field?.type !== 'secret'
